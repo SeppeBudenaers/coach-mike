@@ -101,9 +101,22 @@ function renderStatus() {
   $("acts").innerHTML = s.recent.map(a => `<div class="act"><span class="dot" style="background:${sc(a.sport)}"></span><div><b>${esc(a.name)}</b><br><span class="small mute">${esc(fmtDay(a.date))} · ${esc(hm(a.minutes))}${a.km ? ` · ${esc(a.km)} km` : ""}</span></div><span class="small">load ${esc(a.load ?? "–")}</span></div>`).join("") || '<div class="empty">Nothing in the last 7 days.</div>';
 }
 
+async function loadPlans() {
+  try {
+    const r = await api("GET", "/api/plans");
+    $("saved").innerHTML = r.plans.length ? `<span class="small mute">Saved plans:</span>` + r.plans.map(p =>
+      `<button class="btn quiet" data-open="${esc(p.file)}">Week of ${esc(fmtDay(p.start))} · ${esc(p.workouts)} sessions · ${esc(hm(p.minutes))}</button>`).join("") : "";
+  } catch (e) { $("saved").innerHTML = ""; }
+}
+
 function renderPlan(p) {
   const ok = !p.errors.length;
+  const ex = p.existing || [];
+  const exLoad = ex.reduce((a, e) => a + (e.load || 0), 0);
   $("plan").innerHTML = `<p style="font-size:18px">${esc(p.summary)}</p>
+  ${ex.length ? `<div class="check bad" style="background:light-dark(#fff4d6,#3a3010);color:light-dark(#5b4300,#f5dc8c)">Your calendar already has ${ex.length} session${ex.length > 1 ? "s" : ""} on these days that Coach Mike didn't make${exLoad ? ` (load ${exLoad})` : ""}:
+    <ul>${ex.map(e => `<li>${esc(fmtDay(e.date))}: ${esc(e.name)} (${esc(hm(e.minutes))})</li>`).join("")}</ul>
+    Sending adds Coach Mike's sessions on top of these. If you want to swap, delete the ones you don't want in Intervals.icu first.</div>` : ""}
   <div class="check ${ok ? "ok" : "bad"}">${ok ? `Passed all safety checks · ${esc(hm(p.total_minutes))} · load ~${esc(p.total_load)}` :
     `This plan breaks the safety rules, so it can't be sent:<ul>${p.errors.map(e => `<li>${esc(e)}</li>`).join("")}</ul>`}</div>
   <div class="wk">${p.workouts.map(w => {
@@ -291,7 +304,12 @@ async function load() {
 $("todayBtn").addEventListener("click", e => busy(e.currentTarget, "Thinking…", async () => { $("msg").textContent = (await api("POST", "/api/today")).message; }));
 $("planBtn").addEventListener("click", e => busy(e.currentTarget, S && !S.demo ? "Planning… up to a minute" : "Planning…", async () => {
   renderPlan(await api("POST", "/api/plan", {start: $("start").value, days: +$("days").value}));
+  loadPlans();
 }));
+$("saved").addEventListener("click", e => {
+  const b = e.target.closest("[data-open]");
+  if (b) busy(b, "Opening…", async () => renderPlan(await api("POST", "/api/plans/open", {file: b.dataset.open})));
+});
 $("addGoal").addEventListener("click", () => openGoal(null));
 $("goalList").addEventListener("click", e => {
   const ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-del]");
@@ -361,4 +379,5 @@ $("mSave").addEventListener("click", e => busy(e.currentTarget, "Saving…", () 
 
 route();
 load();
+loadPlans();
 }

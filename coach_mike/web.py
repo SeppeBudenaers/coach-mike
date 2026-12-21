@@ -124,7 +124,45 @@ class App:
             raise ValueError("Plan between 1 and 14 days.")
         plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach)
         self.plan, self.window = plan, (start, days)
-        return service.plan_view(plan, errs)
+        return self._view(plan, errs, start, days)
+
+    def _view(self, plan: WeekPlan, errs: list[str], start: date, days: int) -> dict:
+        """Plan for the page, plus the athlete's own workouts already on those days."""
+        v = service.plan_view(plan, errs)
+        end = start + timedelta(days=days - 1)
+        own = [e for e in self.ic.events(start, end, category="WORKOUT") if not str(e.get("external_id") or "").startswith("coach-mike:")]
+        v["existing"] = [{"date": str(e.get("start_date_local", ""))[:10], "name": e.get("name"),
+                          "minutes": round((e.get("moving_time") or 0) / 60), "load": e.get("icu_training_load")} for e in own]
+        v["start"], v["days"] = start.isoformat(), days
+        return v
+
+    def get_plans(self, _body) -> dict:
+        files = sorted(service.DATA.glob("plan-*.json"), reverse=True)
+        out = []
+        for f in files[:20]:
+            try:
+                p = WeekPlan.model_validate_json(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            out.append({"file": f.name, "start": f.stem[5:], "workouts": len(p.workouts),
+                        "minutes": round(sum(w.minutes for w in p.workouts))})
+        return {"plans": out}
+
+    def post_open_plan(self, body) -> dict:
+        name = str(body.get("file", ""))
+        f = service.DATA / name
+        if not (name.startswith("plan-") and name.endswith(".json") and f.parent == service.DATA and f.is_file()):
+            raise ValueError("Unknown plan file.")
+        plan = WeekPlan.model_validate_json(f.read_text(encoding="utf-8"))
+        start = date.fromisoformat(f.stem[5:])
+        last = max((w.day for w in plan.workouts), default=start)
+        days = max(7, (last - start).days + 1)
+        recent = service.gather(self.ic, date.today(), start, last).recent_load
+        errs = check_plan(plan, self.profile, start, days, recent)
+        if start < date.today():
+            errs = errs + ["This plan starts in the past."]
+        self.plan, self.window = plan, (start, days)
+        return self._view(plan, errs, start, days)
 
     def post_push(self, _body) -> dict:
         if not self.plan or not self.window:
@@ -216,6 +254,8 @@ ROUTES = {
     ("PUT", "/api/profile"): App.put_profile,
     ("POST", "/api/plan"): App.post_plan,
     ("POST", "/api/push"): App.post_push,
+    ("GET", "/api/plans"): App.get_plans,
+    ("POST", "/api/plans/open"): App.post_open_plan,
     ("POST", "/api/today"): App.post_today,
     ("GET", "/api/settings"): App.get_settings,
     ("PUT", "/api/settings"): App.put_settings,
