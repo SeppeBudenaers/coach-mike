@@ -2,9 +2,9 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "coach-mike-demo",
+      "name": "coach-mike",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["-m", "coach_mike.cli", "serve", "--demo", "--no-browser", "--port", "8765"],
+      "runtimeArgs": ["-m", "coach_mike.cli", "serve", "--no-browser", "--port", "8765"],
       "port": 8765
     }
   ]

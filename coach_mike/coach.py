@@ -11,13 +11,15 @@ import anthropic
 
 from . import prompts
 from .config import Profile
-from .intervals import IntervalsClient, is_ours, summarize_activity
+from .intervals import IntervalsClient, athlete_metrics, is_ours, summarize_activity
 from .rules import check_plan, load_cap, recent_weekly_load
 from .workouts import WeekPlan
 
 # Models that accept the server-side refusal fallback.
 FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+METRIC_KEYS = ("weight_kg", "height_cm", "ftp_w", "indoor_ftp_w", "lthr_bpm", "max_hr_bpm", "resting_hr_bpm",
+               "run_threshold_pace", "swim_threshold_pace")
 
 
 class CoachError(RuntimeError):
@@ -33,10 +35,12 @@ class Snapshot:
     wellness: dict
     calendar: list[dict] = field(default_factory=list)
     recent_load: float = 0
+    numbers: dict = field(default_factory=dict)  # FTP, thresholds, weight... (Intervals.icu, then your overrides)
 
     def as_dict(self) -> dict:
         return {
             "today": f"{self.today.isoformat()} ({self.today.strftime('%A')})",
+            "athlete_numbers": self.numbers,
             "fitness": self.wellness,
             "recent_weekly_load_avg_4w": round(self.recent_load),
             "activities_last_6_weeks": self.activities,
@@ -72,7 +76,11 @@ def gather(ic: IntervalsClient, today: date, cal_start: date, cal_end: date) -> 
         }
         for e in ic.events(cal_start, cal_end)
     ]
-    return Snapshot(today, acts, well, cal, recent_weekly_load(acts, today))
+    try:
+        numbers = athlete_metrics(ic.athlete())
+    except Exception:  # nice to have; your own values in Settings still apply
+        numbers = {}
+    return Snapshot(today, acts, well, cal, recent_weekly_load(acts, today), numbers)
 
 
 def _r(x: Any) -> Any:
@@ -109,8 +117,16 @@ class Coach:
             raise CoachError("Claude's answer was cut off (max_tokens).")
         return resp
 
+    def _with_overrides(self, snap: Snapshot) -> Snapshot:
+        """Your own values from Settings win over the ones from Intervals.icu."""
+        a = self.p.athlete
+        mine = {k: getattr(a, k) for k in METRIC_KEYS if getattr(a, k, None) is not None}
+        snap.numbers = {**snap.numbers, **mine}
+        return snap
+
     # --- weekly plan -------------------------------------------------------
     def plan(self, snap: Snapshot, start: date, days: int) -> tuple[WeekPlan, list[str]]:
+        snap = self._with_overrides(snap)
         end = start + timedelta(days=days - 1)
         window = {
             "plan_from": f"{start.isoformat()} ({start.strftime('%A')})",
@@ -135,6 +151,7 @@ class Coach:
 
     # --- daily message ----------------------------------------------------
     def today(self, snap: Snapshot) -> str:
+        snap = self._with_overrides(snap)
         user = "Training data (JSON):\n" + json.dumps(snap.as_dict(), ensure_ascii=False)
         resp = self._call(self.p.models.daily, prompts.DAILY_TASK, user, max_tokens=4000)
         return "".join(b.text for b in resp.content if b.type == "text").strip()

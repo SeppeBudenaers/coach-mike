@@ -1,8 +1,9 @@
-"""The local web app: a small JSON API plus one page, served on this computer only (127.0.0.1)."""
+"""The local web app: a small JSON API plus a few static files, served on this computer only (127.0.0.1)."""
 
 from __future__ import annotations
 
 import json
+import socket
 import threading
 import traceback
 import webbrowser
@@ -10,28 +11,55 @@ from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import requests
 from pydantic import ValidationError
 
 from . import service
+from . import settings as st
 from .config import Profile, default_profile_path, load_profile
+from .intervals import IntervalsError
+from .rules import check_plan
 from .workouts import WeekPlan
 
 STATIC = Path(__file__).parent / "static"
 EXAMPLE = Path("profiles/example.json")
+STARTER = {
+    "$schema": "./profile.schema.json",
+    "athlete": {"name": "", "language": "en"},
+    "sports": ["ride"],
+    "availability": {"weekly_hours_max": 5, "days": {
+        "mon": {"minutes": 0}, "tue": {"minutes": 60}, "wed": {"minutes": 0}, "thu": {"minutes": 60},
+        "fri": {"minutes": 0}, "sat": {"minutes": 90}, "sun": {"minutes": 60}}},
+    "goals": [],
+}
 
 
 class App:
-    def __init__(self, profile_path: str | None, demo: bool):
-        self.demo = demo
+    def __init__(self, profile_path: str | None, demo: bool | None):
         path = Path(profile_path) if profile_path else default_profile_path()
-        if not path.exists() and demo:
-            path = EXAMPLE
+        if not path.exists():  # first start: a blank profile the user fills in from Settings
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(STARTER, indent=2) + "\n", encoding="utf-8")
         self.path = path
         self.profile = load_profile(path)
+        self.forced_demo = demo  # --demo on the command line wins over the saved setting
         self.plan: WeekPlan | None = None
+        self.window: tuple[date, int] | None = None
         self.lock = threading.Lock()
         self._ic = None
         self._coach = None
+
+    # --- mode and clients ----------------------------------------------------
+    @property
+    def demo(self) -> bool:
+        if self.forced_demo is not None:
+            return self.forced_demo
+        saved = st.load().get("demo")
+        return (not st.get_key(self.profile.intervals.api_key_env)) if saved is None else bool(saved)
+
+    def reset(self) -> None:
+        self._ic = self._coach = None
+        self.plan = self.window = None
 
     @property
     def ic(self):
@@ -43,7 +71,10 @@ class App:
             else:
                 from .intervals import IntervalsClient
 
-                self._ic = IntervalsClient(self.profile.api_key(), self.profile.intervals.athlete_id)
+                key = st.get_key(self.profile.intervals.api_key_env)
+                if not key:
+                    raise ValueError("Connect Intervals.icu first: Settings > Connections.")
+                self._ic = IntervalsClient(key, self.profile.intervals.athlete_id)
         return self._ic
 
     @property
@@ -62,24 +93,26 @@ class App:
     def can_save_profile(self) -> bool:
         return self.path.resolve() != EXAMPLE.resolve()
 
-    # --- API ----------------------------------------------------------------
+    def save_profile(self, new: Profile) -> None:
+        if self.can_save_profile():
+            data = {"$schema": "./profile.schema.json", **new.model_dump(exclude_none=True)}
+            self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        self.profile = new
+        self.reset()
+
+    # --- data ----------------------------------------------------------------
     def get_status(self, _body) -> dict:
+        base = {"demo": self.demo, "athlete": self.profile.athlete.name, "plan_model": self.profile.models.plan,
+                "setup_needed": not self.profile.athlete.name or not self.profile.goals}
         s = service.status(self.profile, self.ic)
-        s.update(demo=self.demo, profile_file=str(self.path), plan_model=self.profile.models.plan)
-        return s
+        return {**s, **base}
 
     def get_profile(self, _body) -> dict:
         return {"profile": self.profile.model_dump(), "can_save": self.can_save_profile()}
 
     def put_profile(self, body) -> dict:
         new = Profile.model_validate(body)
-        if self.can_save_profile():
-            data = {"$schema": "./profile.schema.json", **new.model_dump(exclude_none=True)}
-            self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        self.profile = new
-        self._coach = None
-        if self.demo and self._ic is not None:
-            self._ic.profile = new
+        self.save_profile(new)
         return {"saved": self.can_save_profile(), "warnings": new.warnings()}
 
     def post_plan(self, body) -> dict:
@@ -94,10 +127,8 @@ class App:
         return service.plan_view(plan, errs)
 
     def post_push(self, _body) -> dict:
-        if not self.plan:
+        if not self.plan or not self.window:
             raise ValueError("Make a plan first.")
-        from .rules import check_plan
-
         # Check again right before sending: the profile may have changed since planning.
         start, days = self.window
         recent = service.gather(self.ic, date.today(), start, start + timedelta(days=days - 1)).recent_load
@@ -111,6 +142,73 @@ class App:
         snap = service.gather(self.ic, today, today - timedelta(days=1), today + timedelta(days=1))
         return {"message": self.coach.today(snap)}
 
+    # --- settings ------------------------------------------------------------
+    def get_settings(self, _body) -> dict:
+        ik = st.get_key(self.profile.intervals.api_key_env)
+        ck = st.get_key(st.CLAUDE_KEY)
+        return {
+            "demo": self.demo,
+            "demo_forced": self.forced_demo is not None,
+            "intervals": {"key_set": bool(ik), "key_hint": st.hint(ik), "athlete_id": self.profile.intervals.athlete_id},
+            "claude": {"key_set": bool(ck), "key_hint": st.hint(ck)},
+            "models": self.profile.models.model_dump(),
+            "model_options": st.MODELS,
+            "profile_file": str(self.path),
+        }
+
+    def put_settings(self, body) -> dict:
+        if "intervals_key" in body and body["intervals_key"]:
+            st.set_secret(self.profile.intervals.api_key_env, body["intervals_key"])
+        if body.get("clear_intervals_key"):
+            st.clear_secret(self.profile.intervals.api_key_env)
+        if "claude_key" in body and body["claude_key"]:
+            st.set_secret(st.CLAUDE_KEY, body["claude_key"])
+        if body.get("clear_claude_key"):
+            st.clear_secret(st.CLAUDE_KEY)
+        p = self.profile.model_dump()
+        changed = False
+        if "athlete_id" in body:
+            p["intervals"]["athlete_id"] = str(body["athlete_id"]).strip() or "0"
+            changed = True
+        if "models" in body:
+            p["models"] = {**p["models"], **body["models"]}
+            changed = True
+        if changed:
+            self.save_profile(Profile.model_validate(p))
+        if "demo" in body:
+            s = st.load()
+            s["demo"] = bool(body["demo"])
+            st.save(s)
+        self.reset()
+        return self.get_settings({})
+
+    def post_test_intervals(self, _body) -> dict:
+        from .intervals import IntervalsClient
+
+        key = st.get_key(self.profile.intervals.api_key_env)
+        if not key:
+            raise ValueError("No Intervals.icu key saved yet.")
+        ic = IntervalsClient(key, self.profile.intervals.athlete_id)
+        today = date.today()
+        n = len(ic.activities(today - timedelta(days=7), today))
+        return {"ok": True, "detail": f"Connected. Found {n} activit{'y' if n == 1 else 'ies'} in the last 7 days."}
+
+    def post_test_claude(self, _body) -> dict:
+        import anthropic
+
+        model = self.profile.models.plan
+        try:
+            m = anthropic.Anthropic().models.retrieve(model)
+        except anthropic.AuthenticationError:
+            raise ValueError("Claude refused the key. Check it in the Claude Console.") from None
+        except anthropic.NotFoundError:
+            raise ValueError(f"The key works, but model {model} isn't available to it.") from None
+        except anthropic.APIConnectionError:
+            raise ValueError("Couldn't reach Claude. Check your internet connection.") from None
+        except Exception as e:  # e.g. no credentials at all
+            raise ValueError(f"Couldn't connect to Claude: {e}") from None
+        return {"ok": True, "detail": f"Connected. {m.display_name} is ready."}
+
 
 ROUTES = {
     ("GET", "/api/status"): App.get_status,
@@ -119,11 +217,18 @@ ROUTES = {
     ("POST", "/api/plan"): App.post_plan,
     ("POST", "/api/push"): App.post_push,
     ("POST", "/api/today"): App.post_today,
+    ("GET", "/api/settings"): App.get_settings,
+    ("PUT", "/api/settings"): App.put_settings,
+    ("POST", "/api/test/intervals"): App.post_test_intervals,
+    ("POST", "/api/test/claude"): App.post_test_claude,
 }
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
 
-def make_handler(app: App):
+def make_handler(app: App, port: int):
+    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):  # keep the terminal quiet
             pass
@@ -133,26 +238,42 @@ def make_handler(app: App):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
 
         def _json(self, code: int, obj) -> None:
             self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
+        def _trusted(self, method: str) -> bool:
+            """Only this app's own page may use the API: blocks other websites and DNS rebinding."""
+            if self.headers.get("Host") not in allowed_hosts:
+                return False
+            origin = self.headers.get("Origin")
+            if origin and origin.split("://", 1)[-1] not in allowed_hosts:
+                return False
+            if method != "GET" and not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                return False
+            return True
+
         def _handle(self, method: str) -> None:
             path = self.path.split("?")[0]
+            if not self._trusted(method):
+                return self._json(403, {"error": "forbidden"})
             fn = ROUTES.get((method, path))
             if fn:
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
-                    body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                    body = json.loads(self.rfile.read(n)) if n else {}
                     with app.lock:
                         self._json(200, fn(app, body))
                 except ValidationError as e:
                     msgs = [f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors()]
                     self._json(400, {"error": "; ".join(msgs)})
-                except (ValueError, SystemExit) as e:
+                except (ValueError, SystemExit, IntervalsError) as e:
                     self._json(400, {"error": str(e)})
+                except requests.ConnectionError:
+                    self._json(502, {"error": "Couldn't reach Intervals.icu. Check your internet connection."})
                 except Exception as e:
                     traceback.print_exc()
                     self._json(500, {"error": f"{type(e).__name__}: {e}"})
@@ -177,12 +298,29 @@ def make_handler(app: App):
     return Handler
 
 
-def serve(profile_path: str | None, port: int = 8765, demo: bool = False, open_browser: bool = True) -> None:
-    app = App(profile_path, demo)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
+class Server(ThreadingHTTPServer):
+    # Never share the port: on Windows, address reuse would let two copies listen at once.
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def serve(profile_path: str | None, port: int = 8765, demo: bool | None = None, open_browser: bool = True) -> None:
     url = f"http://127.0.0.1:{port}/"
-    print(f"Coach Mike is running at {url}" + ("  (demo mode: made-up data)" if demo else ""))
-    print("Only this computer can open it. Press Ctrl+C to stop.")
+    app = App(profile_path, demo)
+    try:
+        httpd = Server(("127.0.0.1", port), make_handler(app, port))
+    except OSError:
+        print(f"Coach Mike is already running (or port {port} is in use). Opening {url}")
+        if open_browser:
+            webbrowser.open(url)
+        return
+    print(f"Coach Mike is running at {url}" + ("  (demo data)" if app.demo else ""))
+    print("Only this computer can open it. Close this window or press Ctrl+C to stop.")
     if open_browser:
         threading.Timer(0.5, webbrowser.open, [url]).start()
     try:

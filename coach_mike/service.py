@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from pathlib import Path
 
-from .coach import Coach, Snapshot, gather
+from .coach import METRIC_KEYS, Coach, Snapshot, gather
 from .config import Profile
 from .intervals import TAG
 from .workouts import WeekPlan, to_intervals_event, to_intervals_text
@@ -37,11 +37,13 @@ def status(profile: Profile, ic, today: date | None = None) -> dict:
             m = weeks[i]["minutes"]
             m[a["sport"]] = m.get(a["sport"], 0) + a["minutes"]
 
+    nums = metrics(profile, snap.numbers)
+    weight_now = w.get("weight_kg_latest") or nums["effective"].get("weight_kg")
     goals = []
     for g in profile.goals:
         item = g.model_dump()
         if g.type == "body_weight" and g.current_kg and g.target_kg:
-            now = w.get("weight_kg_latest") or g.current_kg
+            now = weight_now or g.current_kg
             span = g.current_kg - g.target_kg
             item["now_kg"] = now
             item["progress"] = round(max(0.0, min(1.0, (g.current_kg - now) / span)), 3) if span else 1.0
@@ -56,9 +58,17 @@ def status(profile: Profile, ic, today: date | None = None) -> dict:
         "recent": [a for a in snap.activities if date.fromisoformat(a["date"]) > today - timedelta(days=7)][::-1],
         "calendar": snap.calendar,
         "goals": goals,
+        "numbers": nums,
         "warnings": profile.warnings(),
         "next_monday": next_monday(today).isoformat(),
     }
+
+
+def metrics(profile: Profile, snap_numbers: dict) -> dict:
+    """Your numbers: what Intervals.icu says, what you typed, and which one Coach Mike uses."""
+    a = profile.athlete
+    manual = {k: getattr(a, k) for k in METRIC_KEYS if getattr(a, k, None) is not None}
+    return {"intervals": snap_numbers, "manual": manual, "effective": {**snap_numbers, **manual}}
 
 
 def make_plan(profile: Profile, ic, start: date, days: int, coach=None) -> tuple[WeekPlan, list[str], Path]:

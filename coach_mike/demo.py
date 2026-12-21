@@ -29,6 +29,14 @@ class FakeIntervals:
         self._events: list[dict] = []
         self._next_id = 1
 
+    def athlete(self) -> dict:
+        start_kg = next((g.current_kg for g in self.profile.goals if g.type == "body_weight" and g.current_kg), 78.0)
+        return {"icu_weight": start_kg - 0.6, "height": 180, "height_units": "CM", "icu_resting_hr": 52,
+                "sportSettings": [
+                    {"types": ["Ride", "VirtualRide"], "ftp": 235, "indoor_ftp": 228, "lthr": 168, "max_hr": 189},
+                    {"types": ["Run", "VirtualRun"], "lthr": 172, "max_hr": 192, "threshold_pace": 1000 / 330},
+                    {"types": ["Swim"], "threshold_pace": 100 / 125}]}
+
     def activities(self, oldest: date, newest: date) -> list[dict]:
         out = []
         d = oldest

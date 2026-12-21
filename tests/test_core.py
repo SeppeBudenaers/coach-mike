@@ -1,3 +1,4 @@
+import json
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -149,6 +150,50 @@ def test_web_app_demo_flow(monkeypatch, tmp_path):
     assert any(e["by_coach_mike"] for e in service.status(app.profile, app.ic, start - timedelta(days=1))["calendar"])
     assert app.can_save_profile() is False  # never overwrite the example
     assert "message" in app.post_today({})
+
+
+def test_settings_store_keys_locally_and_never_return_them(monkeypatch, tmp_path):
+    from coach_mike import settings as st
+    from coach_mike.web import App
+
+    monkeypatch.setattr(st, "ENV", tmp_path / ".env")
+    monkeypatch.setattr(st, "SETTINGS", tmp_path / "settings.json")
+    monkeypatch.delenv("INTERVALS_API_KEY", raising=False)
+    prof = tmp_path / "me.json"
+    app = App(str(prof), demo=None)  # creates a blank starter profile
+    assert prof.exists() and app.demo is True  # no key yet: demo
+    out = app.put_settings({"intervals_key": "abcd1234secret9xyz", "models": {"daily": "claude-sonnet-5-5"}})
+    assert "abcd1234secret9xyz" not in json.dumps(out)
+    assert out["intervals"]["key_hint"] == "…9xyz" and out["models"]["daily"] == "claude-sonnet-5-5"
+    assert "INTERVALS_API_KEY=abcd1234secret9xyz" in (tmp_path / ".env").read_text()
+    assert app.demo is False  # a key and no saved choice: real data
+    app.put_settings({"demo": True})
+    assert app.demo is True
+    app.put_settings({"clear_intervals_key": True})
+    assert "abcd1234" not in (tmp_path / ".env").read_text()
+    with pytest.raises(ValueError):
+        st.set_secret("X", "has space")
+
+
+def test_athlete_numbers_from_intervals_and_overrides(profile):
+    from coach_mike.coach import Coach, Snapshot
+    from coach_mike.intervals import athlete_metrics
+
+    raw = {"icu_weight": 80.94, "height": 6, "height_units": "FEET", "icu_resting_hr": 50, "sportSettings": [
+        {"types": ["Ride", "VirtualRide"], "ftp": 240, "lthr": 170, "max_hr": 190},
+        {"types": ["Run"], "threshold_pace": 1000 / 330, "lthr": 175},
+        {"types": ["Swim"], "threshold_pace": 100 / 125},
+        {"types": ["Run"], "threshold_pace": 0.01}]}  # nonsense pace is ignored, not guessed
+    m = athlete_metrics(raw)
+    assert m == {"weight_kg": 80.9, "height_cm": 183, "resting_hr_bpm": 50, "ftp_w": 240, "lthr_bpm": 170,
+                 "max_hr_bpm": 190, "run_threshold_pace": "5:30", "run_lthr_bpm": 175, "swim_threshold_pace": "2:05"}
+    assert athlete_metrics([]) == {}
+    assert athlete_metrics({"height": 1.83, "height_units": "CM"}) == {"height_cm": 183}
+
+    p = profile.model_copy(deep=True)
+    p.athlete.ftp_w = 250
+    snap = Snapshot(date(2027, 1, 1), [], {}, numbers=dict(m))
+    assert Coach(p, client=object())._with_overrides(snap).numbers["ftp_w"] == 250
 
 
 def test_schema_file_is_up_to_date():

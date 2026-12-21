@@ -29,6 +29,25 @@ class Athlete(BaseModel):
     height_cm: float | None = Field(default=None, description="Optional; used for the weight-goal safety check")
     birth_year: int | None = Field(default=None, description="Optional")
     notes: str = Field(default="", description="Injuries, preferences, equipment: anything the coach should know")
+    # Your numbers. Leave empty to use the values from Intervals.icu; fill in to override them.
+    weight_kg: float | None = Field(default=None, description="Body weight; empty = latest from Intervals.icu")
+    ftp_w: int | None = Field(default=None, description="Cycling FTP in watts; empty = from Intervals.icu")
+    indoor_ftp_w: int | None = Field(default=None, description="Indoor (trainer) FTP if different; empty = from Intervals.icu")
+    lthr_bpm: int | None = Field(default=None, description="Threshold heart rate; empty = from Intervals.icu")
+    max_hr_bpm: int | None = Field(default=None, description="Maximum heart rate; empty = from Intervals.icu")
+    resting_hr_bpm: int | None = Field(default=None, description="Resting heart rate; empty = from Intervals.icu")
+    run_threshold_pace: str | None = Field(default=None, description="Run threshold pace per km, like 5:30")
+    swim_threshold_pace: str | None = Field(default=None, description="Swim threshold pace per 100 m, like 2:05")
+
+    @field_validator("run_threshold_pace", "swim_threshold_pace")
+    @classmethod
+    def _pace(cls, v: str | None) -> str | None:
+        if v in (None, ""):
+            return None
+        m, _, s = v.strip().partition(":")
+        if not (m.isdigit() and s.isdigit() and len(s) == 2 and int(s) < 60):
+            raise ValueError("write a pace as minutes:seconds, like 5:30")
+        return f"{int(m)}:{s}"
 
 
 class Day(BaseModel):

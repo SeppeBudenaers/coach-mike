@@ -108,14 +108,14 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("today", help="today's message from Coach Mike")
     p = sub.add_parser("serve", help="open the Coach Mike web app on this computer")
     p.add_argument("--port", type=int, default=8765)
-    p.add_argument("--demo", action="store_true", help="made-up data, no keys needed, nothing sent anywhere")
+    p.add_argument("--demo", action="store_true", help="always use made-up data (otherwise: the choice in Settings)")
     p.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     args = ap.parse_args(argv)
 
     if args.cmd == "serve":
         from .web import serve
 
-        serve(args.profile, port=args.port, demo=args.demo, open_browser=not args.no_browser)
+        serve(args.profile, port=args.port, demo=True if args.demo else None, open_browser=not args.no_browser)
         return
     profile = load_profile(args.profile)
     ic = IntervalsClient(profile.api_key(), profile.intervals.athlete_id)

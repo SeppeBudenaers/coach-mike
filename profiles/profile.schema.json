@@ -44,6 +44,110 @@
           "description": "Injuries, preferences, equipment: anything the coach should know",
           "title": "Notes",
           "type": "string"
+        },
+        "weight_kg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Body weight; empty = latest from Intervals.icu",
+          "title": "Weight Kg"
+        },
+        "ftp_w": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cycling FTP in watts; empty = from Intervals.icu",
+          "title": "Ftp W"
+        },
+        "indoor_ftp_w": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Indoor (trainer) FTP if different; empty = from Intervals.icu",
+          "title": "Indoor Ftp W"
+        },
+        "lthr_bpm": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Threshold heart rate; empty = from Intervals.icu",
+          "title": "Lthr Bpm"
+        },
+        "max_hr_bpm": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Maximum heart rate; empty = from Intervals.icu",
+          "title": "Max Hr Bpm"
+        },
+        "resting_hr_bpm": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Resting heart rate; empty = from Intervals.icu",
+          "title": "Resting Hr Bpm"
+        },
+        "run_threshold_pace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Run threshold pace per km, like 5:30",
+          "title": "Run Threshold Pace"
+        },
+        "swim_threshold_pace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Swim threshold pace per 100 m, like 2:05",
+          "title": "Swim Threshold Pace"
         }
       },
       "required": [

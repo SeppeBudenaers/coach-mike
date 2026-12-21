@@ -18,45 +18,52 @@ The pitch page is in [docs/index.html](docs/index.html).
 | 4 | Event finder with drive radius, XP, quests, dashboard | |
 | 5 | Run and swim plans in depth, brick sessions, triathlon periodisation | |
 
-## Setup
+## Get started (no code needed)
 
-You need Python 3.10+, an [Intervals.icu](https://intervals.icu) account with your rides, runs and swims in it
-(link Zwift and your watch to Intervals.icu directly: activities that arrive through Strava can't be read through the API),
-and a Claude API account at [platform.claude.com](https://platform.claude.com).
+1. Install [Python 3.10 or newer](https://www.python.org/downloads/). On Windows, tick **Add python.exe to PATH**.
+2. Download this project: the green **Code** button on GitHub > **Download ZIP**, then unzip it.
+3. Double-click **Start Coach Mike.bat** (Windows) or **start-coach-mike.command** (Mac).
+   The first start takes about a minute to set things up. Coach Mike then opens in your browser.
+4. Everything else happens in the app, under **Settings**:
+   - **Connections:** paste your Intervals.icu API key (intervals.icu > Settings > Developer Settings) and your
+     Claude API key ([platform.claude.com](https://platform.claude.com) > API keys), test them, and switch from
+     demo data to your own.
+   - **About you:** name, language and notes, plus your numbers (weight, height, FTP, heart rates, threshold
+     paces). These are filled in from Intervals.icu; type a value only to override it.
+   - **Training time:** which sports, and how many minutes you can train each day.
+   - **Coach:** which Claude model plans your week and writes your daily message.
+   - Goals are on the **Goals** page.
+
+Until you connect Intervals.icu, the app runs on made-up demo data with a rule-based coach, so you can try
+everything for free.
+
+Link Zwift and your watch to Intervals.icu directly: activities that arrive there through Strava can't be read
+through its API.
+
+The app runs only on your own computer at `http://127.0.0.1:8765`; nothing else can open it. Your keys are kept in
+the `.env` file in the Coach Mike folder and your settings in `profiles/me.json`; neither is ever uploaded.
+Close the window to stop Coach Mike. Starting it twice just opens the copy that's already running.
+
+## In the app
+
+- **Home:** fitness, fatigue, form and weight, today's message, the next 7 days on your calendar
+- **Plan:** plan the coming days, see every workout as a chart, check it against the safety rules, send it to Intervals.icu
+- **Goals:** add, edit and delete goals
+- **Training:** the last 6 weeks by sport and your last 7 days
+- **Settings:** connections, about you and your numbers, training time, coach
+
+## For developers
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
-copy .env.example .env             # then fill in the two keys
-copy profiles\example.json profiles\me.json   # then make it yours
+coach-mike serve                   # the app (add --demo to force demo data)
+pytest
 ```
 
-Your profile is a JSON file. In VS Code, every field gets autocomplete and a short explanation, thanks to
-[profiles/profile.schema.json](profiles/profile.schema.json) (generated from `coach_mike/config.py`).
-
-- **Intervals.icu API key:** Intervals.icu > Settings > Developer Settings.
-- **Claude:** run `ant auth login` to sign in with your Claude Console account, or put an API key in `.env`.
-
-## Use
-
-### The app
-
-```powershell
-coach-mike serve --demo       # try it with made-up data: no keys needed, nothing sent anywhere
-coach-mike serve              # your real data from Intervals.icu
-```
-
-This opens Coach Mike in your browser at `http://127.0.0.1:8765`. It runs on your own computer and only your
-computer can open it. In the app you can:
-
-- see your fitness, fatigue, form and weight, and the next 7 days on your calendar
-- get today's message from Coach Mike
-- make a plan for the coming days, see every workout as a chart, and send it to Intervals.icu
-- see your goals and the last 6 weeks of training
-- set when you can train (saved to your profile)
-
-Stop it with Ctrl+C.
+Profiles are JSON; [profiles/profile.schema.json](profiles/profile.schema.json), generated from
+`coach_mike/config.py`, gives autocomplete in VS Code.
 
 ### The command line
 
