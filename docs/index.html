@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coach Mike</title>
+<meta name="claude:search" content="A product pitch page for Coach Mike, a personal AI endurance coach that connects to Intervals.icu and Zwift, plans training, reacts to unplanned rides and races, and chats through Discord or WhatsApp. It includes a chat mock-up, a goal quest board, an interactive event finder with a drive-distance radar, a Zwift-aware sample week and a roadmap to a 70.3 triathlon. Deep blue bands with coral accents, like a sports app landing page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a1522);--ink:light-dark(#10223a,#e8f0f8);--mute:light-dark(#4b5e75,#9fb2c7);--deep:#12304f;--deep2:#0d2440;--sky:#6cc4f0;--coral:#ff5a36;--card:light-dark(#f1f6fb,#122235);--line:light-dark(#d5e0ec,#22374f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;line-height:1.05;margin:0 0 .4em}
+h1{font-size:clamp(34px,5.2vw,52px);font-weight:800}
+h2{font-size:clamp(28px,3.6vw,40px);font-weight:800}
+h3{font-size:19px;font-weight:600;line-height:1.25}
+p{margin:0 0 1em;max-width:68ch}
+.band{padding-block:clamp(36px,5vw,72px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.deep{background:var(--deep);color:#eef5fc}
+.deep p,.deep .mute{color:#b9cde2}
+.mute{color:var(--mute)}
+.note{font-size:13px;color:var(--mute)}
+.deep .note{color:#93aecb}
+nav{display:flex;gap:18px;align-items:center;padding:14px max(5vw,16px);background:var(--deep2);color:#fff;flex-wrap:wrap}
+nav b{font-family:Archivo,sans-serif;font-size:20px;margin-right:auto}
+nav a{color:#cfe0f1;text-decoration:none;font-size:15px;padding:8px 0}
+nav a:hover{color:#fff}
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:clamp(24px,4vw,56px);align-items:center}
+.lead{font-size:18px}
+.pill{display:inline-block;background:var(--coral);color:#fff;font-weight:600;border-radius:99px;padding:10px 20px;text-decoration:none;margin:6px 10px 6px 0}
+.pill.ghost{background:transparent;border:1.5px solid #8fb4d6;color:#eef5fc}
+.stats{display:flex;gap:28px;flex-wrap:wrap;margin-top:22px}
+.stats div b{display:block;font:800 30px Archivo,sans-serif;color:#fff}
+.stats div span{font-size:14px;color:#b9cde2}
+/* phone */
+.phone{background:#0a1a2c;border-radius:34px;padding:12px;box-shadow:0 30px 60px -20px #0009,inset 0 0 0 2px #2b4766;max-width:400px;margin:0 auto;width:100%}
+.screen{background:#f3f6f9;border-radius:24px;overflow:hidden;color:#10223a}
+.chead{background:#1d3b5c;color:#fff;padding:12px 16px;display:flex;gap:10px;align-items:center}
+.av{width:36px;height:36px;border-radius:50%;background:var(--coral);display:grid;place-items:center;font:800 16px Archivo,sans-serif;color:#fff;flex:none}
+.chead small{display:block;color:#a9c3dd;font-size:13px}
+.msgs{padding:14px;display:grid;gap:10px;font-size:15px}
+.m{background:#fff;border-radius:14px 14px 14px 4px;padding:10px 12px;max-width:88%;box-shadow:0 1px 2px #0001}
+.m.me{background:#d4ecfb;justify-self:end;border-radius:14px 14px 4px 14px}
+.m b{color:#c2401f}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns span{border:1.5px solid #1d3b5c;border-radius:99px;padding:6px 12px;font-size:14px;font-weight:600;color:#1d3b5c;background:#fff}
+.xp{display:inline-block;background:#fff0ec;color:#c2401f;font-weight:600;border-radius:6px;padding:0 6px}
+/* flow */
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:24px}
+.step{background:var(--card);border-radius:16px;padding:20px}
+.step i{font-style:normal;font:800 14px Archivo,sans-serif;color:var(--coral);display:block;margin-bottom:6px}
+.step ul{margin:8px 0 0;padding-left:18px;color:var(--mute);font-size:15px}
+/* quests */
+.quests{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:24px}
+.q{background:#183c62;border-radius:16px;padding:18px}
+.q h3{color:#fff;margin-bottom:4px}
+.q p{font-size:15px;margin-bottom:12px}
+.bar{height:10px;background:#0c2742;border-radius:9px;overflow:hidden}
+.bar span{display:block;height:100%;background:var(--sky);border-radius:9px}
+.q.hot .bar span{background:var(--coral)}
+.ms{display:flex;justify-content:space-between;font-size:13px;color:#a9c3dd;margin-top:6px;gap:8px}
+/* events */
+.ev{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);margin-top:20px;align-items:start}
+.radar{background:var(--deep);border-radius:20px;padding:10px;aspect-ratio:1/1}
+.radar svg{width:100%;height:100%;display:block}
+.ctl{display:grid;gap:14px;margin-bottom:16px}
+.ctl label{font-weight:600;font-size:15px}
+input[type=range]{width:100%;accent-color:var(--coral);height:44px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chips button,select{font:600 15px Inter,sans-serif;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:10px 16px;min-height:44px;cursor:pointer}
+select{border-radius:12px;font-size:16px}
+.chips button[aria-pressed=true]{background:var(--deep);border-color:var(--deep);color:#fff}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+#list{display:grid;gap:10px}
+.e{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card);border-radius:14px;padding:12px 14px}
+.dot{width:14px;height:14px;border-radius:50%}
+.e b{display:block}
+.e small{color:var(--mute);font-size:14px}
+.fit{font-size:13px;font-weight:600;border-radius:99px;padding:4px 10px;white-space:nowrap}
+.fit.a{background:var(--coral);color:#fff}.fit.b{background:#d4ecfb;color:#12304f}.fit.c{background:var(--line);color:var(--ink)}
+/* week */
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin-top:20px}
+.d{background:var(--card);border-radius:14px;padding:12px;font-size:14px;min-height:130px;display:flex;flex-direction:column;gap:6px}
+.d b{font:600 14px Archivo,sans-serif;color:var(--mute)}
+.d.z{background:var(--deep);color:#fff}.d.z b{color:var(--sky)}
+.d em{font-style:normal;margin-top:auto;font-size:13px;color:var(--coral);font-weight:600}
+/* chat compare */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:20px}
+.opt{border:2px solid var(--line);border-radius:18px;padding:22px}
+.opt.pick{border-color:var(--coral)}
+.opt ul{padding-left:18px;margin:0;color:var(--mute)}
+.opt li{margin-bottom:6px}
+.tag{display:inline-block;background:var(--coral);color:#fff;font-size:13px;font-weight:600;border-radius:99px;padding:3px 10px;margin-bottom:10px}
+/* roadmap */
+.road{display:grid;gap:10px;margin-top:22px}
+.r{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center}
+.r .t{height:44px;border-radius:10px;background:#1d4a77;display:flex;align-items:center;padding:0 14px;color:#fff;font-weight:600;font-size:15px}
+.r .t.goal{background:var(--coral)}
+.r span{font:600 15px Archivo,sans-serif;color:#cfe0f1}
+.build{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:20px}
+.build div{background:var(--card);border-radius:14px;padding:16px;font-size:15px}
+.build b{display:block;font:800 22px Archivo,sans-serif;color:var(--coral)}
+.honest{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:20px}
+.honest div{border-top:3px solid var(--line);padding-top:12px;font-size:15px}
+.cta{text-align:center}
+.cta p{margin-inline:auto}
+footer{padding:20px max(5vw,16px);font-size:13px;color:#93aecb;background:var(--deep2)}
+@media(max-width:900px){.hero,.ev,.two{grid-template-columns:minmax(0,1fr)}.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.week{grid-template-columns:repeat(4,minmax(0,1fr))}.build{grid-template-columns:repeat(2,minmax(0,1fr))}.honest{grid-template-columns:minmax(0,1fr)}.radar{max-width:520px;width:100%;margin:0 auto}}
+@media(max-width:560px){.flow{grid-template-columns:minmax(0,1fr)}.week{grid-template-columns:repeat(2,minmax(0,1fr))}.r{grid-template-columns:minmax(0,1fr);gap:4px}nav a{display:none}}
+@media(prefers-reduced-motion:no-preference){.bar span{transition:width .6s}}
+</style>
+</head>
+<body>
+<nav><b>Coach Mike</b><a href="#how">How it works</a><a href="#quests">Quests</a><a href="#events">Event finder</a><a href="#week">Zwift week</a><a href="#chat">Chat</a><a href="#road">Roadmap</a></nav>
+
+<section class="band deep">
+<div class="wrap hero">
+<div>
+<h1>Your own coach, who notices when you went off-plan</h1>
+<p class="lead">Coach Mike reads your training from Intervals.icu, plans the week around Zwift's race calendar, finds sportives and runs within your driving range, and keeps you moving toward your goals, whether that is a higher race category, a target weight or a first 70.3. You talk to it in Discord or WhatsApp, and every workout shows up in Zwift by itself.</p>
+<a class="pill" href="#events">Try the event finder</a><a class="pill ghost" href="#road">See the road to 70.3</a>
+<div class="stats">
+<div><b>7</b><span>goals, one plan</span></div>
+<div><b>0</b><span>workouts to copy by hand</span></div>
+<div><b>3</b><span>sports in one plan</span></div>
+</div>
+</div>
+<div class="phone"><div class="screen">
+<div class="chead"><div class="av">M</div><div><b>Coach Mike</b><small>coach bot · online</small></div></div>
+<div class="msgs">
+<div class="m">Morning! You did a <b>Zwift race on Tuesday</b> that wasn't planned: 41 min, TSS 62, new 5-min best. <span class="xp">+120 XP side quest</span></div>
+<div class="m">Fatigue is up, so I moved Wednesday's VO2 session to Friday. Today is an easy 45 min. There's a group ride at 18:30 that fits. Add it?</div>
+<div class="m me">yes add it</div>
+<div class="m">Done. It's on your calendar and in Zwift. Weight trend down 0.4 kg this week. <span class="xp">Featherweight 2/7</span></div>
+<div class="btns"><span>Swap workout</span><span>I'm tired</span><span>Show week</span></div>
+</div>
+</div></div>
+</div>
+<div class="wrap"><p class="note" style="margin-top:18px">The chat, numbers and XP on this page are sample content showing how it would work.</p></div>
+</section>
+
+<section class="band" id="how">
+<div class="wrap">
+<h2>One hub, nothing to copy by hand</h2>
+<p class="mute">Everything goes into Intervals.icu. Coach Mike reads it, decides, and writes the plan back. Zwift and your watch get it from there.</p>
+<div class="flow">
+<div class="step"><i>Sync</i><h3>Data flows into Intervals.icu</h3><ul><li>Zwift rides, linked directly</li><li>Runs and swims from your watch</li><li>Weight from a scale or manual entry</li></ul></div>
+<div class="step"><i>Detect</i><h3>Planned or not, it's counted</h3><ul><li>Checked every 15–30 min</li><li>Unplanned race found, plan adjusted</li><li>Missed session moved or dropped</li></ul></div>
+<div class="step"><i>Plan</i><h3>Your week, built around Zwift</h3><ul><li>Fitness, fatigue and form decide the load</li><li>Matching races swapped in</li><li>Safe limits are set in code, not left to the AI</li></ul></div>
+<div class="step"><i>Talk</i><h3>A morning brief and a coach you can text</h3><ul><li>Daily plan and after-ride feedback</li><li>"Legs are dead" moves the session</li><li>Weekly review with XP</li></ul></div>
+</div>
+</div>
+</section>
+
+<section class="band deep" id="quests">
+<div class="wrap">
+<h2>Every goal is a quest</h2>
+<p>Each goal gets its own quest line with milestones. Planned sessions earn XP, hitting the targets earns bonus XP, and unplanned efforts count as side quests. Streaks are weekly, so a rest day never breaks one.</p>
+<div class="quests" id="qs"></div>
+<p class="note" style="margin-top:14px">Progress is worked out from your goals. Bars start at today's numbers.</p>
+</div>
+</section>
+
+<section class="band" id="events">
+<div class="wrap">
+<h2>Find events within driving range, see what fits the plan</h2>
+<p class="mute">Set how far you'll drive and what you're looking for. Coach Mike ranks each event by how well it fits your training phase. An A race gets a full taper, a B race replaces a hard session.</p>
+<div class="ev">
+<div class="radar"><svg id="rad" role="img" aria-label="Events plotted by driving distance from home"></svg></div>
+<div>
+<div class="ctl">
+<label for="km">Max drive: <span id="kmv">100 km</span></label>
+<input type="range" id="km" min="20" max="200" step="10" value="100">
+<div class="chips" id="types"></div>
+<label for="mon">Month</label>
+<select id="mon"><option value="0">Any month in 2027</option></select>
+</div>
+<div id="list"></div>
+<p class="note" style="margin-top:10px">Sample events. The real version pulls Belgian and Dutch event calendars each week, works out drive distance from your home, and lets you paste any event link.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="week" style="background:var(--card)">
+<div class="wrap">
+<h2>A week built around Zwift's calendar</h2>
+<p class="mute">Your planned sessions are matched to upcoming Zwift events. If a race or group ride gives the same training effect, it takes the place of a solo workout: racing for Cat B points without losing the plan.</p>
+<div class="week" id="wk"></div>
+<p class="note" style="margin-top:12px">Sample week from the winter base phase. Dark tiles are Zwift events swapped in for planned workouts.</p>
+</div>
+</section>
+
+<section class="band" id="chat">
+<div class="wrap">
+<h2>Talk to it in Discord. WhatsApp later if you want.</h2>
+<p class="mute">Both work. Discord is the faster, free start. WhatsApp needs a bit more setup through Meta's business platform.</p>
+<div class="two">
+<div class="opt pick"><span class="tag">Start here</span><h3>Discord</h3><ul><li>Free bot, set up in an evening</li><li>Real buttons ("Swap", "I'm tired"), rich cards with charts</li><li>A private server with channels: #today, #races, #events, #weight</li><li>Can message you any time, no restrictions</li></ul></div>
+<div class="opt"><h3>WhatsApp</h3><ul><li>Lives where you already chat</li><li>Needs a WhatsApp Business Cloud account and a separate phone number</li><li>Messages it starts itself (like the morning brief) must use pre-approved templates</li><li>Meta may charge per conversation</li></ul></div>
+</div>
+</div>
+</section>
+
+<section class="band deep" id="road">
+<div class="wrap">
+<h2>An example road to 70.3, phase by phase</h2>
+<p>From now to race day, each phase builds on the one before. Coach Mike moves the dates when life gets in the way.</p>
+<div class="road" id="rd"></div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>How we'd build it</h2>
+<p class="mute">Small Python app on an always-on box (a cheap host or a Raspberry Pi), SQLite for XP and history, Claude for the coaching, a Discord bot for chat. You provide an Intervals.icu API key and link Zwift and your watch to it.</p>
+<div class="build" id="bd"></div>
+<h3 style="margin-top:34px">Being honest about the limits</h3>
+<div class="honest">
+<div><b>Zwift has no official API.</b> Events and racing scores come from unofficial sources that can break. When they do, the coach falls back to your plan.</div>
+<div><b>Strava stays social.</b> Activities that reach Intervals.icu through Strava can't be read through its API, so Zwift and your watch link straight to Intervals.icu.</div>
+<div><b>It's a coach, not a doctor.</b> Weight loss stays at 0.3–0.5 kg a week, and fuelling advice follows your training load. Anything medical goes to a real professional.</div>
+</div>
+</div>
+</section>
+
+<section class="band deep cta">
+<div class="wrap">
+<h2>Start with phase 1 this weekend</h2>
+<p>Connect to Intervals.icu, add your seven goals, generate the first week and send it to Zwift. Everything else builds on that.</p>
+<p class="note">To start, say "build phase 1" in the chat with Claude and give your weekly hours and training days.</p>
+</div>
+</section>
+<footer>Coach Mike · a concept for a personal training coach. Intervals.icu, Zwift, Strava, Discord and WhatsApp are third-party services.</footer>
+
+<script>
+{
+const Q=[
+{n:"Cat B",d:"Racing score climbs one category at a time, D to B.",p:8,a:"Cat D",b:"Cat B",hot:1},
+{n:"Featherweight",d:"Example: 80 kg to 74 kg at about 0.4 kg a week. First boss: the first 2 kg.",p:0,a:"80 kg",b:"74 kg",hot:1},
+{n:"10K at 6:00/km",d:"Pace ladder 6:45, 6:30, 6:15, then 6:00/km.",p:5,a:"Start",b:"60:00 10K"},
+{n:"Back in the pool",d:"First 1 km without stopping, then 1.9 km, the 70.3 distance.",p:3,a:"0 m",b:"1.9 km"},
+{n:"First sportive",d:"Pick one from the event finder and build toward it.",p:0,a:"Pick event",b:"Finish"},
+{n:"Cycling holiday",d:"A trip with a climbing block, timed after the sportive.",p:0,a:"Plan",b:"Ride"},
+{n:"Triathlon line",d:"Sprint, then olympic, then 70.3, over two seasons.",p:2,a:"Sprint",b:"70.3"}];
+document.getElementById("qs").innerHTML=Q.map(q=>`<div class="q${q.hot?" hot":""}"><h3>${q.n}</h3><p>${q.d}</p><div class="bar"><span style="width:${Math.max(q.p,2)}%"></span></div><div class="ms"><span>${q.a}</span><span>${q.b}</span></div></div>`).join("");
+
+const T={sportive:{c:"#ff5a36",l:"Sportive"},run:{c:"#6cc4f0",l:"Running"},tri:{c:"#ffd23f",l:"Triathlon"},swim:{c:"#b38cff",l:"Open water"}};
+const M=["","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const E=[
+{n:"Spring classic sportive, 110 km",t:"sportive",km:65,b:200,m:4},
+{n:"Hilly sportive, 150 km",t:"sportive",km:120,b:160,m:5},
+{n:"Flat river cyclo, 90 km",t:"sportive",km:30,b:20,m:6},
+{n:"Gran fondo, 170 km",t:"sportive",km:185,b:110,m:8},
+{n:"City 10K, spring edition",t:"run",km:25,b:300,m:4},
+{n:"Night run 10K",t:"run",km:45,b:60,m:5},
+{n:"Forest trail 12K",t:"run",km:80,b:250,m:10},
+{n:"Lake sprint triathlon",t:"tri",km:55,b:130,m:7},
+{n:"Coastal sprint triathlon",t:"tri",km:175,b:290,m:8},
+{n:"Olympic triathlon",t:"tri",km:95,b:40,m:9},
+{n:"Open-water 1.5 km swim",t:"swim",km:40,b:180,m:6},
+{n:"Lake swim 2 km",t:"swim",km:110,b:330,m:8}];
+const fit=e=>{
+ if(e.t==="run")return e.m>=4&&e.m<=6?["a","A race: 10K goal"]:["c","Outside run block"];
+ if(e.t==="sportive")return e.m>=5&&e.m<=7?["a","A race: sportive goal"]:e.m>=4&&e.m<=9?["b","B race: replaces a long ride"]:["c","Off-season"];
+ if(e.t==="tri")return e.m>=7&&e.m<=8?["a","A race: first triathlon"]:["b","B race: practice race"];
+ return ["b","B race: swim fitness check"];};
+const st={km:100,on:new Set(Object.keys(T)),mon:0};
+const mon=document.getElementById("mon");
+mon.insertAdjacentHTML("beforeend",M.slice(1).map((x,i)=>`<option value="${i+1}">${x} 2027</option>`).join(""));
+const types=document.getElementById("types");
+types.innerHTML=Object.entries(T).map(([k,v])=>`<button type="button" data-k="${k}" aria-pressed="true"><span class="dot" style="display:inline-block;width:10px;height:10px;background:${v.c};margin-right:6px;vertical-align:middle"></span>${v.l}</button>`).join("");
+try{const s=JSON.parse(localStorage.getItem("coach-mike-ev")||"null");if(s){st.km=s.km;st.mon=s.mon;st.on=new Set(s.on)}}catch(e){}
+const km=document.getElementById("km");
+const show=e=>e.km<=st.km&&st.on.has(e.t)&&(!st.mon||e.m===st.mon);
+const svg=document.getElementById("rad");
+function draw(){
+ const w=svg.clientWidth||400,c=w/2,R=c-18,s=R/200;
+ const rings=[50,100,150,200];
+ let h=rings.map(r=>`<circle cx="${c}" cy="${c}" r="${r*s}" fill="none" stroke="#2e5378" stroke-width="1"/><text x="${c+4}" y="${c-r*s+14}" fill="#7f9fbf" font-size="12" font-family="Inter">${r} km</text>`).join("");
+ h+=`<circle cx="${c}" cy="${c}" r="${st.km*s}" fill="#ff5a3622" stroke="#ff5a36" stroke-width="2" stroke-dasharray="6 5"/>`;
+ h+=E.map(e=>{const a=(e.b-90)*Math.PI/180,x=c+Math.cos(a)*e.km*s,y=c+Math.sin(a)*e.km*s,on=show(e);
+  return `<circle cx="${x}" cy="${y}" r="${on?8:5}" fill="${T[e.t].c}" opacity="${on?1:.25}" stroke="#12304f" stroke-width="2"><title>${e.n}, ${e.km} km</title></circle>`}).join("");
+ h+=`<circle cx="${c}" cy="${c}" r="9" fill="#fff"/><text x="${c}" y="${c+26}" text-anchor="middle" fill="#fff" font-size="13" font-weight="600" font-family="Inter">Home</text>`;
+ svg.setAttribute("viewBox",`0 0 ${w} ${w}`);svg.innerHTML=h;}
+function render(){
+ km.value=st.km;mon.value=st.mon;document.getElementById("kmv").textContent=st.km+" km";
+ types.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",st.on.has(b.dataset.k)));
+ const L=E.filter(show).sort((a,b)=>a.m-b.m);
+ document.getElementById("list").innerHTML=L.length?L.map(e=>{const f=fit(e);return `<div class="e"><span class="dot" style="background:${T[e.t].c}"></span><div><b>${e.n}</b><small>${M[e.m]} 2027 · ${e.km} km drive · about ${Math.round(e.km/75*60/5)*5} min</small></div><span class="fit ${f[0]}">${f[1]}</span></div>`}).join(""):`<p class="mute">Nothing in range. Try a longer drive or another month.</p>`;
+ draw();
+ try{localStorage.setItem("coach-mike-ev",JSON.stringify({km:st.km,mon:st.mon,on:[...st.on]}))}catch(e){}}
+km.addEventListener("input",()=>{st.km=+km.value;render()});
+mon.addEventListener("change",()=>{st.mon=+mon.value;render()});
+types.addEventListener("click",ev=>{const b=ev.target.closest("button");if(!b)return;const k=b.dataset.k;st.on.has(k)?st.on.delete(k):st.on.add(k);render()});
+addEventListener("claude:export",e=>e.detail.setRows("#list",E.map(x=>({Event:x.n,Type:T[x.t].l,Month:M[x.m]+" 2027","Drive (km)":String(x.km),Fit:fit(x)[1]}))));
+const ro=new ResizeObserver(draw);ro.observe(svg);
+render();
+
+const W=[
+{d:"Mon",w:"Rest",x:"Weigh-in"},
+{d:"Tue",w:"Zwift Cat D race, 40 min",x:"Replaces threshold",z:1},
+{d:"Wed",w:"Easy run 30 min",x:"Run base"},
+{d:"Thu",w:"Swim 1500 m, technique",x:"Swim quest"},
+{d:"Fri",w:"Sweet spot 2×20 min in Zwift",x:"Cat B quest"},
+{d:"Sat",w:"Zwift group ride, 2 h endurance",x:"Replaces long ride",z:1},
+{d:"Sun",w:"Run 8 km easy",x:"10K quest"}];
+document.getElementById("wk").innerHTML=W.map(d=>`<div class="d${d.z?" z":""}"><b>${d.d}</b>${d.w}<em>${d.x}</em></div>`).join("");
+
+const R=[
+{t:"Months 1–3",w:"Winter base: Zwift build, run 3×/week, swim 1–2×/week",p:[0,25]},
+{t:"Months 4–6",w:"10K at 6:00/km · Zwift racing push · first sportive",p:[25,50],g:1},
+{t:"Months 7–9",w:"Cycling holiday · sprint triathlon · weight goal reached",p:[50,75],g:1},
+{t:"Months 10–12",w:"Olympic-distance build · endurance base",p:[75,100]},
+{t:"Year 2",w:"70.3 block: build to race day",p:[0,100],g:1}];
+document.getElementById("rd").innerHTML=R.map(r=>`<div class="r"><span>${r.t}</span><div class="t${r.g?" goal":""}">${r.w}</div></div>`).join("");
+
+const B=[
+{n:"Phase 1",w:"Intervals.icu link, goals, weekly plan to Zwift, ask what to do today"},
+{n:"Phase 2",w:"Sync loop, unplanned activity detection, re-planning, Discord bot"},
+{n:"Phase 3",w:"Zwift events, racing score tracking, race swaps"},
+{n:"Phase 4",w:"Event finder with drive radius, XP, quests, badges, dashboard"},
+{n:"Phase 5",w:"Run and swim plans, brick sessions, triathlon periodisation"}];
+document.getElementById("bd").innerHTML=B.map(b=>`<div><b>${b.n}</b>${b.w}</div>`).join("");
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from coach_mike.coach import Coach, gather
+from coach_mike.config import load_profile
+from coach_mike.intervals import TAG, IntervalsClient
+from coach_mike.rules import check_plan
+from coach_mike.workouts import Block, Step, WeekPlan, Workout, fmt_duration, to_intervals_event, to_intervals_text
+
+EXAMPLE = Path(__file__).parent.parent / "profiles" / "example.yaml"
+MON = date(2027, 1, 4)  # a Monday
+
+
+def ride(day: str, name="Endurance", intensity="endurance", blocks=None, **kw) -> Workout:
+    return Workout(
+        date=day, sport="ride", name=name, intensity=intensity, target="power", indoor=True,
+        goal_ids=["cat-up"], purpose="Base.", blocks=blocks or [Block(steps=[Step(minutes=60, low=60, high=70)])], **kw,
+    )
+
+
+def intervals_ride(day: str) -> Workout:
+    return ride(day, "VO2", "vo2max", [
+        Block(steps=[Step(minutes=15, low=55, high=65, label="Warmup")]),
+        Block(repeat=5, steps=[Step(minutes=3, low=110, high=120, cadence="95-105rpm"), Step(minutes=3, low=50)]),
+        Block(steps=[Step(minutes=15, low=50)]),
+    ])
+
+
+@pytest.fixture
+def profile():
+    return load_profile(EXAMPLE)
+
+
+def test_example_profile_loads(profile):
+    assert profile.availability.minutes_on(0) == 0  # Monday rest
+    assert profile.availability.minutes_on(1) == 75
+    assert {g.id for g in profile.goals} >= {"cat-up", "weight", "10k"}
+
+
+def test_workout_text_matches_intervals_format():
+    text = to_intervals_text(intervals_ride("2027-01-05"))
+    assert text == (
+        "- 15m 55-65% Warmup\n\n"
+        "5x\n- 3m 110-120% 95-105rpm\n- 3m 50%\n\n"
+        "- 15m 50%"
+    )
+    assert fmt_duration(1.5) == "1m30s" and fmt_duration(90) == "1h30m"
+
+
+def test_load_and_event_body():
+    w = intervals_ride("2027-01-05")
+    assert w.minutes == 60
+    assert 50 < w.load < 80
+    ev = to_intervals_event(w, f"{TAG}x")
+    assert ev["category"] == "WORKOUT" and ev["type"] == "Ride" and ev["target"] == "POWER"
+    assert ev["start_date_local"] == "2027-01-05T00:00:00" and ev["moving_time"] == 3600
+    assert ev["description"].endswith("Planned by Coach Mike")
+
+
+def test_good_plan_passes(profile):
+    plan = WeekPlan(summary="ok", workouts=[ride("2027-01-05"), intervals_ride("2027-01-07"), ride("2027-01-09")])
+    # Thursday has 60 min, the VO2 session is 60 min
+    assert check_plan(plan, profile, MON, 7, recent_load=200) == []
+
+
+def test_rules_catch_problems(profile):
+    long_monday = ride("2027-01-04")  # Monday is a rest day
+    plan = WeekPlan(summary="bad", workouts=[long_monday, intervals_ride("2027-01-05"), intervals_ride("2027-01-06")])
+    errs = check_plan(plan, profile, MON, 7, recent_load=50)
+    text = " | ".join(errs)
+    assert "only 0 available" in text
+    assert "consecutive days" in text
+    # Without the easy Monday ride, 30 of 120 minutes are hard: 25% > 20%
+    errs = check_plan(WeekPlan(summary="", workouts=plan.workouts[1:]), profile, MON, 7, recent_load=200)
+    assert any("threshold or above" in e for e in errs)
+
+
+def test_load_ramp_cap(profile):
+    big = [ride(f"2027-01-{d:02d}", blocks=[Block(steps=[Step(minutes=40, low=80, high=90)])]) for d in (5, 6, 7, 9, 10)]
+    errs = check_plan(WeekPlan(summary="", workouts=big), profile, MON, 7, recent_load=40)
+    assert any("ramp cap" in e for e in errs)
+
+
+class FakeSession:
+    """Stands in for requests.Session and records calls."""
+
+    def __init__(self, routes):
+        self.routes, self.calls, self.headers = routes, [], {}
+
+    def request(self, method, url, **kw):
+        self.calls.append((method, url, kw))
+        body = self.routes.get((method, url.split("/athlete/0")[1]), [])
+        return SimpleNamespace(status_code=200, ok=True, content=b"x", json=lambda: body, headers={}, text="")
+
+
+def test_delete_only_removes_our_workouts():
+    s = FakeSession({("GET", "/events"): [
+        {"id": 1, "external_id": f"{TAG}2027-01-05:0"},
+        {"id": 2, "external_id": None, "name": "my own workout"},
+        {"id": 3, "external_id": "other-app:9"},
+    ]})
+    ic = IntervalsClient("k", session=s)
+    assert ic.delete_our_workouts(MON, date(2027, 1, 10)) == 1
+    assert ("DELETE", "https://intervals.icu/api/v1/athlete/0/events/1") in [(m, u) for m, u, _ in s.calls]
+    assert s.auth == ("API_KEY", "k")
+
+
+def test_end_to_end_plan_with_fake_claude(profile):
+    s = FakeSession({
+        ("GET", "/activities"): [{"start_date_local": "2026-12-28T18:00:00", "type": "VirtualRide", "name": "Zwift race",
+                                  "moving_time": 2700, "distance": 30000, "icu_training_load": 60}],
+        ("GET", "/wellness"): [{"ctl": 40.2, "atl": 45.0, "rampRate": 2.1, "weight": 72.4}],
+        ("GET", "/events"): [],
+    })
+    snap = gather(IntervalsClient("k", session=s), date(2027, 1, 1), MON, date(2027, 1, 10))
+    assert snap.activities[0]["sport"] == "ride" and snap.wellness["form"] == -4.8
+
+    bad = WeekPlan(summary="v1", workouts=[ride("2027-01-04")])  # Monday: rejected
+    good = WeekPlan(summary="v2", workouts=[ride("2027-01-05")])
+    calls = []
+
+    def parse(**kw):
+        calls.append(kw)
+        return SimpleNamespace(stop_reason="end_turn", parsed_output=bad if len(calls) == 1 else good)
+
+    fake = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(parse=parse)))
+    plan, errs = Coach(profile, client=fake).plan(snap, MON, 7)
+    assert errs == [] and plan.summary == "v2"
+    assert len(calls) == 2 and "rejected by the safety checks" in calls[1]["messages"][0]["content"]
+    assert calls[0]["fallbacks"] == "default" and calls[0]["model"] == "claude-opus-5-5"
