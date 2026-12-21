@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -112,10 +113,15 @@ def ask_claude_code(system: list[dict], user: str, model: str, output_format: ty
             "--model", model, "--system-prompt", "\n\n".join(b["text"] for b in system)]
     if output_format is not None:
         args += ["--json-schema", json.dumps(output_format.model_json_schema())]
+    # Use the subscription sign-in: never pass an API key (that would bill the API instead), and don't
+    # inherit session variables from a Claude app that may have started Coach Mike.
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE")
+           and not k.startswith(("CLAUDE_CODE_", "CLAUDE_AGENT_SDK"))}
     with tempfile.TemporaryDirectory() as tmp:  # an empty folder: Claude Code sees no project files
         try:
             proc = subprocess.run(args, input=user, capture_output=True, text=True, encoding="utf-8",
-                                  timeout=900, cwd=tmp)
+                                  timeout=900, cwd=tmp, env=env)
         except subprocess.TimeoutExpired:
             raise CoachError("Claude Code took too long to answer.") from None
     try:
