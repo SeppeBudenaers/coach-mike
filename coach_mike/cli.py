@@ -1,4 +1,4 @@
-"""Command line: coach-mike status | plan | today."""
+"""Command line: coach-mike status | plan | push | today | serve."""
 
 from __future__ import annotations
 
@@ -9,68 +9,45 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from . import service
 from .config import load_profile
-from .intervals import TAG, IntervalsClient
-from .workouts import WeekPlan, to_intervals_event, to_intervals_text
-
-DATA = Path("data")
-
-
-def next_monday(d: date) -> date:
-    return d + timedelta(days=(7 - d.weekday()) % 7 or 7)
+from .intervals import IntervalsClient
+from .workouts import WeekPlan, to_intervals_text
 
 
 def cmd_status(args, profile, ic) -> None:
-    from .coach import gather
-
-    today = date.today()
-    snap = gather(ic, today, today, today + timedelta(days=6))
-    w = snap.wellness
-    print(f"Coach Mike status for {profile.athlete.name}, {today:%a %d %b %Y}\n")
+    s = service.status(profile, ic)
+    w = s["wellness"]
+    print(f"Coach Mike status for {s['athlete']}, {date.today():%a %d %b %Y}\n")
     if "error" in w:
         print(f"  {w['error']}")
     else:
         print(f"  Fitness {w['fitness_ctl']}  Fatigue {w['fatigue_atl']}  Form {w['form']}  Ramp {w['ramp_rate']}")
-    print(f"  Avg weekly load (4 weeks): {snap.recent_load:.0f}")
-
-    week = [a for a in snap.activities if date.fromisoformat(a["date"]) > today - timedelta(days=7)]
+    print(f"  Avg weekly load (4 weeks): {s['recent_load']}")
     by_sport: dict[str, int] = {}
-    for a in week:
+    for a in s["recent"]:
         by_sport[a["sport"]] = by_sport.get(a["sport"], 0) + a["minutes"]
-    print("  Last 7 days: " + (", ".join(f"{s} {m // 60}h{m % 60:02d}" for s, m in by_sport.items()) or "nothing"))
-
-    for g in profile.goals:
-        if g.type == "body_weight" and g.current_kg and g.target_kg:
-            now = w.get("weight_kg_latest") or g.current_kg
-            done = (g.current_kg - now) / (g.current_kg - g.target_kg) if g.current_kg != g.target_kg else 1
-            print(f"  {g.title}: {now} kg -> {g.target_kg} kg ({max(0, done):.0%} of the way)")
-
+    print("  Last 7 days: " + (", ".join(f"{k} {m // 60}h{m % 60:02d}" for k, m in by_sport.items()) or "nothing"))
+    for g in s["goals"]:
+        if "progress" in g:
+            print(f"  {g['title']}: {g['now_kg']} kg -> {g['target_kg']} kg ({g['progress']:.0%} of the way)")
     print("\n  Next 7 days on your calendar:")
-    for e in snap.calendar or [{"date": "", "name": "(nothing planned)", "category": "", "by_coach_mike": False}]:
-        mark = " [Coach Mike]" if e["by_coach_mike"] else ""
-        print(f"    {e['date']}  {e['name']}{mark}")
-    for warn in profile.warnings():
+    for e in s["calendar"] or [{"date": "", "name": "(nothing planned)", "by_coach_mike": False}]:
+        print(f"    {e['date']}  {e['name']}" + (" [Coach Mike]" if e["by_coach_mike"] else ""))
+    for warn in s["warnings"]:
         print(f"\n  Warning: {warn}")
 
 
 def cmd_plan(args, profile, ic) -> None:
-    from .coach import Coach, gather
-
     today = date.today()
-    start = date.fromisoformat(args.start) if args.start else next_monday(today)
+    start = date.fromisoformat(args.start) if args.start else service.next_monday(today)
     if start < today:
         sys.exit("Can't plan in the past.")
     end = start + timedelta(days=args.days - 1)
     print(f"Planning {start:%a %d %b} to {end:%a %d %b} with {profile.models.plan}...", flush=True)
-    snap = gather(ic, today, start, end)
-    plan, errs = Coach(profile).plan(snap, start, args.days)
+    plan, errs, out = service.make_plan(profile, ic, start, args.days)
     show_plan(plan)
-
-    DATA.mkdir(exist_ok=True)
-    out = DATA / f"plan-{start.isoformat()}.json"
-    out.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
     print(f"\nSaved to {out}")
-
     if errs:
         print("\nThe plan still breaks these safety rules, so it was NOT sent to Intervals.icu:")
         for e in errs:
@@ -79,39 +56,33 @@ def cmd_plan(args, profile, ic) -> None:
     if not args.push:
         print("\nDry run. Run again with --push to put these workouts on your Intervals.icu calendar.")
         return
-    push(ic, plan, start, end)
+    report_push(*service.push(ic, plan))
 
 
 def cmd_push(args, profile, ic) -> None:
     """Push a saved plan file without asking Claude again."""
     plan = WeekPlan.model_validate_json(Path(args.file).read_text(encoding="utf-8"))
-    days = sorted(w.day for w in plan.workouts)
-    if not days:
+    if not plan.workouts:
         sys.exit("Plan has no workouts.")
     show_plan(plan)
-    push(ic, plan, days[0], days[-1])
+    report_push(*service.push(ic, plan))
 
 
-def push(ic: IntervalsClient, plan: WeekPlan, start: date, end: date) -> None:
-    removed = ic.delete_our_workouts(start, end)
-    events = [to_intervals_event(w, f"{TAG}{w.date}:{i}") for i, w in enumerate(plan.workouts)]
-    ic.create_events(events)
-    print(f"\nPushed {len(events)} workouts to Intervals.icu" + (f" (replaced {removed} older Coach Mike workouts)." if removed else "."))
+def report_push(pushed: int, removed: int) -> None:
+    print(f"\nPushed {pushed} workouts to Intervals.icu" + (f" (replaced {removed} older Coach Mike workouts)." if removed else "."))
     print("Your calendar entries that Coach Mike didn't create were left alone.")
 
 
 def show_plan(plan: WeekPlan) -> None:
     print(f"\n{plan.summary}\n")
-    total = 0.0
     for w in sorted(plan.workouts, key=lambda w: w.date):
-        total += w.minutes
         where = "indoor" if w.indoor else "outdoor"
         print(f"{w.day:%a %d %b}  {w.sport:<8} {w.name}  ({w.minutes:.0f} min, load ~{w.load}, {w.intensity}, {where})")
         print(f"    {w.purpose}")
         if w.sport != "strength":
             print("    " + to_intervals_text(w).replace("\n", "\n    "))
         print()
-    print(f"Total: {total / 60:.1f} h, load ~{sum(w.load for w in plan.workouts)}")
+    print(f"Total: {sum(w.minutes for w in plan.workouts) / 60:.1f} h, load ~{sum(w.load for w in plan.workouts)}")
 
 
 def cmd_today(args, profile, ic) -> None:
@@ -135,8 +106,17 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("push", help="push a saved plan file from data/ without asking Claude again")
     p.add_argument("file")
     sub.add_parser("today", help="today's message from Coach Mike")
+    p = sub.add_parser("serve", help="open the Coach Mike web app on this computer")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--demo", action="store_true", help="made-up data, no keys needed, nothing sent anywhere")
+    p.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     args = ap.parse_args(argv)
 
+    if args.cmd == "serve":
+        from .web import serve
+
+        serve(args.profile, port=args.port, demo=args.demo, open_browser=not args.no_browser)
+        return
     profile = load_profile(args.profile)
     ic = IntervalsClient(profile.api_key(), profile.intervals.athlete_id)
     {"status": cmd_status, "plan": cmd_plan, "push": cmd_push, "today": cmd_today}[args.cmd](args, profile, ic)

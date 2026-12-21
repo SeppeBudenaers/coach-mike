@@ -25,5 +25,8 @@ coach-mike = "coach_mike.cli:main"
 [tool.setuptools.packages.find]
 include = ["coach_mike*"]
 
+[tool.setuptools.package-data]
+coach_mike = ["static/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

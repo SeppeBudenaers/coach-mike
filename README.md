@@ -12,7 +12,7 @@ The pitch page is in [docs/index.html](docs/index.html).
 
 | Phase | What | Status |
 |---|---|---|
-| 1 | Intervals.icu link, goals, weekly plan to your calendar, daily message | **done** |
+| 1 | Intervals.icu link, goals, weekly plan to your calendar, daily message, local web app | **done** |
 | 2 | Sync loop, unplanned activity detection, re-planning, Discord bot | next |
 | 3 | Zwift events and racing score, race swaps | |
 | 4 | Event finder with drive radius, XP, quests, dashboard | |
@@ -39,6 +39,26 @@ Your profile is a JSON file. In VS Code, every field gets autocomplete and a sho
 - **Claude:** run `ant auth login` to sign in with your Claude Console account, or put an API key in `.env`.
 
 ## Use
+
+### The app
+
+```powershell
+coach-mike serve --demo       # try it with made-up data: no keys needed, nothing sent anywhere
+coach-mike serve              # your real data from Intervals.icu
+```
+
+This opens Coach Mike in your browser at `http://127.0.0.1:8765`. It runs on your own computer and only your
+computer can open it. In the app you can:
+
+- see your fitness, fatigue, form and weight, and the next 7 days on your calendar
+- get today's message from Coach Mike
+- make a plan for the coming days, see every workout as a chart, and send it to Intervals.icu
+- see your goals and the last 6 weeks of training
+- set when you can train (saved to your profile)
+
+Stop it with Ctrl+C.
+
+### The command line
 
 ```powershell
 coach-mike status             # fitness, fatigue, last 7 days, goals, what's planned (free, no AI)

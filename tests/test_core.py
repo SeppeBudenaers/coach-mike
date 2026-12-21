@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -131,6 +131,24 @@ def test_end_to_end_plan_with_fake_claude(profile):
     assert errs == [] and plan.summary == "v2"
     assert len(calls) == 2 and "rejected by the safety checks" in calls[1]["messages"][0]["content"]
     assert calls[0]["fallbacks"] == "default" and calls[0]["model"] == "claude-opus-5-5"
+
+
+def test_web_app_demo_flow(monkeypatch, tmp_path):
+    from coach_mike import service
+    from coach_mike.web import App
+
+    monkeypatch.setattr(service, "DATA", tmp_path)
+    app = App(str(EXAMPLE), demo=True)
+    s = app.get_status({})
+    assert s["demo"] and len(s["weeks"]) == 6 and s["recent_load"] > 0
+    start = service.next_monday(date.today())
+    p = app.post_plan({"start": start.isoformat(), "days": 7})
+    assert p["errors"] == [] and p["workouts"]
+    r = app.post_push({})
+    assert r["pushed"] == len(p["workouts"])
+    assert any(e["by_coach_mike"] for e in service.status(app.profile, app.ic, start - timedelta(days=1))["calendar"])
+    assert app.can_save_profile() is False  # never overwrite the example
+    assert "message" in app.post_today({})
 
 
 def test_schema_file_is_up_to_date():
