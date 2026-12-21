@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 import traceback
 import webbrowser
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from pydantic import ValidationError
 
 from . import service
 from . import settings as st
+from .coach import find_claude_code
 from .config import Profile, default_profile_path, load_profile
 from .intervals import IntervalsError
 from .rules import check_plan
@@ -46,6 +48,7 @@ class App:
         self.plan: WeekPlan | None = None
         self.window: tuple[date, int] | None = None
         self.lock = threading.Lock()
+        self.plan_lock = threading.Lock()
         self._ic = None
         self._coach = None
 
@@ -78,17 +81,171 @@ class App:
         return self._ic
 
     @property
+    def engine(self) -> str:
+        """rules (no AI) | claude_code (your Claude subscription) | api (Claude API key)."""
+        if self.demo:
+            return "rules"
+        saved = st.load().get("engine")
+        if saved in ("rules", "claude_code", "api"):
+            return saved
+        if st.get_key(st.CLAUDE_KEY):
+            return "api"
+        return "claude_code" if find_claude_code() else "rules"
+
+    @property
     def coach(self):
         if self._coach is None:
-            if self.demo:
+            if self.engine == "rules":
                 from .demo import DemoCoach
 
                 self._coach = DemoCoach(self.profile)
             else:
                 from .coach import Coach
 
-                self._coach = Coach(self.profile)
+                self._coach = Coach(self.profile, engine=self.engine)
         return self._coach
+
+    # --- calendar management -------------------------------------------------
+    # Demo mode keeps its own manager state and files, so it can never act on the real calendar.
+    def _mkey(self) -> str:
+        return "demo_manager" if self.demo else "manager"
+
+    def _mload(self) -> dict:
+        return dict(st.load().get(self._mkey()) or {})
+
+    def _msave(self, m: dict) -> None:
+        s = st.load()
+        s[self._mkey()] = m
+        st.save(s)
+
+    @property
+    def _backup(self):
+        return service.backup_file(self.demo)
+
+    @property
+    def _fb(self):
+        return service.feedback_file(self.demo)
+
+    @property
+    def _prefix(self) -> str:
+        return "demo-plan-" if self.demo else "plan-"
+
+    @property
+    def managing(self) -> bool:
+        return bool(self._mload().get("manage"))
+
+    def autoplan(self, force: bool = False) -> dict | None:
+        """Keep the coming week planned. Runs when management is on; returns what it did, or None."""
+        if not self.managing or not self.plan_lock.acquire(blocking=force):
+            return None
+        try:
+            s = self._mload()
+            today = date.today()
+            start = today + timedelta(days=1)  # today's session is never touched
+            until = date.fromisoformat(s["planned_until"]) if s.get("planned_until") else None
+            if not force:
+                if until and until >= today + timedelta(days=3):
+                    return None  # still planned far enough ahead
+                if until and until >= start:
+                    start = until + timedelta(days=1)  # extend the plan
+                last = s.get("last_run") or {}
+                if not last.get("ok", True) and last.get("at", "") > (datetime.now() - timedelta(minutes=30)).isoformat():
+                    return None  # failed recently: wait before retrying
+            days = 7 if not (force and until and until > start) else min(14, max(7, (until - start).days + 1))
+            end = start + timedelta(days=days - 1)
+            fb = [f["text"] for f in service.feedback_list(self._fb)[-10:]]
+            try:
+                plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, feedback=fb, prefix=self._prefix)
+                if errs:
+                    raise ValueError("the plan broke the safety rules: " + "; ".join(errs[:3]))
+                res = service.take_over(self.ic, plan, start, end, self._backup)
+            except Exception as e:
+                s["last_run"] = {"at": datetime.now().isoformat(timespec="seconds"), "ok": False,
+                                 "msg": f"Couldn't update your plan: {e}"}
+                self._msave(s)
+                raise
+            s.update(planned_until=end.isoformat(), stale=None, last_run={
+                "at": datetime.now().isoformat(timespec="seconds"), "ok": True,
+                "msg": f"Planned {start:%a %d %b} to {end:%a %d %b}: {res['pushed']} sessions"
+                       + (f", removed {res['removed_own']} of your own" if res["removed_own"] else "") + "."})
+            self._msave(s)
+            self.plan, self.window = plan, (start, days)
+            return res
+        finally:
+            self.plan_lock.release()
+
+    def tick(self) -> None:
+        """Called every minute by the background thread."""
+        s = self._mload()
+        stale = s.get("stale")
+        force = bool(stale) and stale < (datetime.now() - timedelta(minutes=2)).isoformat()
+        try:
+            self.autoplan(force=force)
+        except Exception:
+            traceback.print_exc()
+
+    def get_manager(self, _body) -> dict:
+        s = self._mload()
+        out = {"manage": self.managing, "engine": self.engine, "planned_until": s.get("planned_until"),
+               "last_run": s.get("last_run"), "stale": bool(s.get("stale")), "backups": service.backup_count(self._backup),
+               "feedback": service.feedback_list(self._fb)[-5:], "busy": self.plan_lock.locked(), "plan": None}
+        if self.plan and self.window:
+            out["plan"] = self._view(self.plan, [], *self.window)
+        else:
+            latest = sorted(service.DATA.glob(f"{self._prefix}*.json"), reverse=True)
+            if latest and out["manage"]:
+                try:
+                    p = WeekPlan.model_validate_json(latest[0].read_text(encoding="utf-8"))
+                    start = date.fromisoformat(latest[0].stem[len(self._prefix):])
+                    out["plan"] = self._view(p, [], start, 7)
+                except Exception:
+                    pass
+        return out
+
+    def post_manager(self, body) -> dict:
+        s = self._mload()
+        if "manage" in body:
+            s["manage"] = bool(body["manage"])
+            if not s["manage"]:
+                s.pop("planned_until", None)
+            self._msave(s)
+            if s["manage"]:
+                self.autoplan(force=True)
+        elif body.get("replan"):
+            if not self.managing:
+                raise ValueError("Turn on calendar management first.")
+            self.autoplan(force=True)
+        return self.get_manager({})
+
+    def post_feedback(self, body) -> dict:
+        text = str(body.get("text", "")).strip()
+        if not text:
+            raise ValueError("Write what you'd like to change.")
+        service.add_feedback(text, self._fb)
+        if self.engine == "rules":
+            note = "Saved. The rule-based coach can't read feedback; it's used once Claude plans for you."
+        else:
+            note = "Saved. Coach Mike re-planned with your feedback."
+        if self.managing:
+            self.autoplan(force=True)
+        elif self.plan and self.window:
+            start, days = self.window
+            if start <= date.today():
+                start = date.today() + timedelta(days=1)
+            fb = [f["text"] for f in service.feedback_list(self._fb)[-10:]]
+            plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, feedback=fb, prefix=self._prefix)
+            self.plan, self.window = plan, (start, days)
+            return {**self.get_manager({}), "plan": self._view(plan, errs, start, days), "note": note}
+        return {**self.get_manager({}), "note": note}
+
+    def post_restore(self, _body) -> dict:
+        s = self._mload()
+        s["manage"] = False
+        s.pop("planned_until", None)
+        self._msave(s)
+        n = service.restore_removed(self.ic, self._backup)
+        self.plan = self.window = None
+        return {**self.get_manager({}), "restored": n}
 
     def can_save_profile(self) -> bool:
         return self.path.resolve() != EXAMPLE.resolve()
@@ -99,6 +256,10 @@ class App:
             self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         self.profile = new
         self.reset()
+        if self.managing:  # re-plan a couple of minutes after the last change
+            s = self._mload()
+            s["stale"] = datetime.now().isoformat(timespec="seconds")
+            self._msave(s)
 
     # --- data ----------------------------------------------------------------
     def get_status(self, _body) -> dict:
@@ -122,9 +283,18 @@ class App:
             raise ValueError("Can't plan in the past.")
         if not 1 <= days <= 14:
             raise ValueError("Plan between 1 and 14 days.")
-        plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach)
+        fb = [f["text"] for f in service.feedback_list(self._fb)[-10:]]
+        plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, feedback=fb, prefix=self._prefix)
         self.plan, self.window = plan, (start, days)
-        return self._view(plan, errs, start, days)
+        sent = None
+        if self.managing and not errs:  # managed calendar: no send button, it goes straight on
+            end = start + timedelta(days=days - 1)
+            sent = service.take_over(self.ic, plan, start, end, self._backup)
+            s = self._mload()
+            if not s.get("planned_until") or s["planned_until"] < end.isoformat():
+                s["planned_until"] = end.isoformat()
+            self._msave(s)
+        return {**self._view(plan, errs, start, days), "sent": sent}
 
     def _view(self, plan: WeekPlan, errs: list[str], start: date, days: int) -> dict:
         """Plan for the page, plus the athlete's own workouts already on those days."""
@@ -190,6 +360,9 @@ class App:
             "intervals": {"key_set": bool(ik), "key_hint": st.hint(ik), "athlete_id": self.profile.intervals.athlete_id},
             "claude": {"key_set": bool(ck), "key_hint": st.hint(ck)},
             "models": self.profile.models.model_dump(),
+            "engine": self.engine,
+            "claude_code": find_claude_code(),
+            "manage": self.managing,
             "model_options": st.MODELS,
             "profile_file": str(self.path),
         }
@@ -213,9 +386,12 @@ class App:
             changed = True
         if changed:
             self.save_profile(Profile.model_validate(p))
-        if "demo" in body:
+        if "demo" in body or "engine" in body:
             s = st.load()
-            s["demo"] = bool(body["demo"])
+            if "demo" in body:
+                s["demo"] = bool(body["demo"])
+            if body.get("engine") in ("rules", "claude_code", "api"):
+                s["engine"] = body["engine"]
             st.save(s)
         self.reset()
         return self.get_settings({})
@@ -254,6 +430,10 @@ ROUTES = {
     ("PUT", "/api/profile"): App.put_profile,
     ("POST", "/api/plan"): App.post_plan,
     ("POST", "/api/push"): App.post_push,
+    ("GET", "/api/manager"): App.get_manager,
+    ("POST", "/api/manager"): App.post_manager,
+    ("POST", "/api/feedback"): App.post_feedback,
+    ("POST", "/api/restore"): App.post_restore,
     ("GET", "/api/plans"): App.get_plans,
     ("POST", "/api/plans/open"): App.post_open_plan,
     ("POST", "/api/today"): App.post_today,
@@ -363,6 +543,14 @@ def serve(profile_path: str | None, port: int = 8765, demo: bool | None = None, 
     print("Only this computer can open it. Close this window or press Ctrl+C to stop.")
     if open_browser:
         threading.Timer(0.5, webbrowser.open, [url]).start()
+
+    def keep_planned():  # Coach Mike's background job: keeps the calendar planned while the app runs
+        time.sleep(5)
+        while True:
+            app.tick()
+            time.sleep(60)
+
+    threading.Thread(target=keep_planned, daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

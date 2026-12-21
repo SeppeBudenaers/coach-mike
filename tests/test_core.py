@@ -196,6 +196,70 @@ def test_athlete_numbers_from_intervals_and_overrides(profile):
     assert Coach(p, client=object())._with_overrides(snap).numbers["ftp_w"] == 250
 
 
+def test_calendar_management_backs_up_replaces_and_restores(monkeypatch, tmp_path):
+    from coach_mike import service
+    from coach_mike import settings as st
+    from coach_mike.web import App
+
+    monkeypatch.setattr(service, "DATA", tmp_path)
+    monkeypatch.setattr(st, "SETTINGS", tmp_path / "settings.json")
+    app = App(str(EXAMPLE), demo=True)
+    tomorrow = date.today() + timedelta(days=1)
+    yesterday = date.today() - timedelta(days=1)
+    mine = {"category": "WORKOUT", "start_date_local": f"{tomorrow}T00:00:00", "type": "Ride", "name": "My own VO2",
+            "moving_time": 3600, "icu_training_load": 70}
+    past = {**mine, "start_date_local": f"{yesterday}T00:00:00", "name": "Yesterday's"}
+    app.ic.create_events([mine, past])
+
+    assert app.autoplan() is None  # management off: nothing happens
+    m = app.post_manager({"manage": True})
+    assert m["manage"] and m["last_run"]["ok"] and m["backups"] == 1
+    names = [e["name"] for e in app.ic._events]
+    assert "My own VO2" not in names and "Yesterday's" in names  # the past is never touched
+    assert any(str(e.get("external_id", "")).startswith("coach-mike:") for e in app.ic._events)
+    assert json.loads((tmp_path / "demo-removed-workouts.json").read_text())[0]["name"] == "My own VO2"
+    # demo mode never touches the real calendar's state or backups
+    assert not (tmp_path / "removed-workouts.json").exists() and "manager" not in st.load() and st.load()["demo_manager"]["manage"]
+
+    assert app.autoplan() is None  # already planned a week ahead: no churn
+    fb = app.post_feedback({"text": "No runs on Wednesday please"})
+    assert "Saved" in fb["note"] and service.feedback_list(service.feedback_file(True))[-1]["text"] == "No runs on Wednesday please"
+
+    r = app.post_restore({})
+    assert r["restored"] == 1 and r["manage"] is False
+    names = [e["name"] for e in app.ic._events]
+    assert "My own VO2" in names
+    assert not any(str(e.get("external_id", "")).startswith("coach-mike:") and e["start_date_local"][:10] > str(date.today())
+                   for e in app.ic._events)
+
+
+def test_claude_code_engine(monkeypatch, profile):
+    import subprocess
+
+    from coach_mike import coach as cm
+
+    plan = WeekPlan(summary="cc", workouts=[ride("2027-01-05")])
+    seen = {}
+
+    def fake_run(args, **kw):
+        seen["args"], seen["input"] = args, kw["input"]
+        out = {"type": "result", "is_error": False, "result": "", "structured_output": json.loads(plan.model_dump_json())}
+        return SimpleNamespace(stdout=json.dumps(out), stderr="", returncode=0)
+
+    monkeypatch.setattr(cm, "find_claude_code", lambda: "claude")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    got = cm.Coach(profile, engine="claude_code")._ask("claude-opus-5-5", "task", "data", output_format=WeekPlan)
+    assert got.summary == "cc" and seen["input"] == "data"
+    assert "--json-schema" in seen["args"] and seen["args"][seen["args"].index("--tools") + 1] == ""
+
+    def not_logged_in(args, **kw):
+        return SimpleNamespace(stdout=json.dumps({"is_error": True, "api_error": "no_credential", "result": "Not logged in"}), stderr="")
+
+    monkeypatch.setattr(subprocess, "run", not_logged_in)
+    with pytest.raises(cm.CoachError, match="isn't signed in"):
+        cm.Coach(profile, engine="claude_code")._ask("m", "t", "u")
+
+
 def test_schema_file_is_up_to_date():
     import json
 

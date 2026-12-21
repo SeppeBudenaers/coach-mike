@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -87,10 +91,65 @@ def _r(x: Any) -> Any:
     return round(x, 1) if isinstance(x, (int, float)) else x
 
 
+def find_claude_code() -> str | None:
+    """Path of the Claude Code command if it's installed (it uses the person's Claude subscription)."""
+    found = shutil.which("claude")
+    if found:
+        return found
+    for p in (Path.home() / ".local" / "bin" / "claude.exe", Path.home() / ".local" / "bin" / "claude",
+              Path.home() / ".claude" / "local" / "claude"):
+        if p.is_file():
+            return str(p)
+    return None
+
+
+def ask_claude_code(system: list[dict], user: str, model: str, output_format: type | None = None):
+    """Ask Claude through the Claude Code command (no tools, nothing saved), using its own sign-in."""
+    exe = find_claude_code()
+    if not exe:
+        raise CoachError("Claude Code isn't installed. See Settings > Coach for how to install it.")
+    args = [exe, "-p", "--output-format", "json", "--tools", "", "--no-session-persistence", "--strict-mcp-config",
+            "--model", model, "--system-prompt", "\n\n".join(b["text"] for b in system)]
+    if output_format is not None:
+        args += ["--json-schema", json.dumps(output_format.model_json_schema())]
+    with tempfile.TemporaryDirectory() as tmp:  # an empty folder: Claude Code sees no project files
+        try:
+            proc = subprocess.run(args, input=user, capture_output=True, text=True, encoding="utf-8",
+                                  timeout=900, cwd=tmp)
+        except subprocess.TimeoutExpired:
+            raise CoachError("Claude Code took too long to answer.") from None
+    try:
+        out = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        raise CoachError(f"Claude Code failed: {(proc.stderr or proc.stdout).strip()[:300]}") from None
+    if out.get("is_error"):
+        msg = str(out.get("result") or out.get("api_error") or "unknown error")
+        if "login" in msg.lower() or out.get("api_error") == "no_credential":
+            msg = "Claude Code isn't signed in. Open a terminal, run  claude  and sign in once."
+        raise CoachError(f"Claude Code: {msg}")
+    if output_format is None:
+        return str(out.get("result", "")).strip()
+    data = out.get("structured_output")
+    if data is None:  # fall back to JSON in the text answer
+        text = str(out.get("result", "")).strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            raise CoachError("Claude Code didn't return a plan.") from None
+    return output_format.model_validate(data)
+
+
 class Coach:
-    def __init__(self, profile: Profile, client: anthropic.Anthropic | None = None):
+    def __init__(self, profile: Profile, client: anthropic.Anthropic | None = None, engine: str = "api"):
         self.p = profile
-        self.client = client or anthropic.Anthropic()
+        self.engine = engine
+        self._client = client
+
+    @property
+    def client(self):
+        if self._client is None:
+            self._client = anthropic.Anthropic()
+        return self._client
 
     def _system(self, task: str) -> list[dict]:
         profile_json = json.dumps(self.p.model_dump(exclude={"intervals", "models"}), sort_keys=True, ensure_ascii=False)
@@ -100,7 +159,10 @@ class Coach:
             {"type": "text", "text": task, "cache_control": {"type": "ephemeral"}},
         ]
 
-    def _call(self, model: str, task: str, user: str, output_format: type | None = None, max_tokens: int = 16000):
+    def _ask(self, model: str, task: str, user: str, output_format: type | None = None, max_tokens: int = 16000):
+        """Ask Claude through the chosen engine. Returns a parsed model (with output_format) or text."""
+        if self.engine == "claude_code":
+            return ask_claude_code(self._system(task), user, model, output_format)
         kw: dict[str, Any] = dict(
             model=model, max_tokens=max_tokens, system=self._system(task),
             messages=[{"role": "user", "content": user}],
@@ -115,7 +177,11 @@ class Coach:
             raise CoachError("Claude declined this request.")
         if resp.stop_reason == "max_tokens":
             raise CoachError("Claude's answer was cut off (max_tokens).")
-        return resp
+        if output_format is not None:
+            if resp.parsed_output is None:
+                raise CoachError("Claude returned no plan.")
+            return resp.parsed_output
+        return "".join(b.text for b in resp.content if b.type == "text").strip()
 
     def _with_overrides(self, snap: Snapshot) -> Snapshot:
         """Your own values from Settings win over the ones from Intervals.icu."""
@@ -125,7 +191,7 @@ class Coach:
         return snap
 
     # --- weekly plan -------------------------------------------------------
-    def plan(self, snap: Snapshot, start: date, days: int) -> tuple[WeekPlan, list[str]]:
+    def plan(self, snap: Snapshot, start: date, days: int, feedback: list[str] | None = None) -> tuple[WeekPlan, list[str]]:
         snap = self._with_overrides(snap)
         end = start + timedelta(days=days - 1)
         window = {
@@ -134,6 +200,9 @@ class Coach:
             "load_cap_for_window": round(load_cap(snap.recent_load) * days / 7),
         }
         user = "Training data (JSON):\n" + json.dumps({**snap.as_dict(), **window}, ensure_ascii=False)
+        if feedback:
+            user += "\n\nThe athlete's feedback on earlier plans (most recent last). Take it into account:\n- "
+            user += "\n- ".join(feedback)
         plan = self._parse_plan(user)
         errs = check_plan(plan, self.p, start, days, snap.recent_load)
         if errs:  # one repair round with the exact problems
@@ -144,14 +213,10 @@ class Coach:
         return plan, errs
 
     def _parse_plan(self, user: str) -> WeekPlan:
-        resp = self._call(self.p.models.plan, prompts.PLAN_TASK, user, output_format=WeekPlan)
-        if resp.parsed_output is None:
-            raise CoachError("Claude returned no plan.")
-        return resp.parsed_output
+        return self._ask(self.p.models.plan, prompts.PLAN_TASK, user, output_format=WeekPlan)
 
     # --- daily message ----------------------------------------------------
     def today(self, snap: Snapshot) -> str:
         snap = self._with_overrides(snap)
         user = "Training data (JSON):\n" + json.dumps(snap.as_dict(), ensure_ascii=False)
-        resp = self._call(self.p.models.daily, prompts.DAILY_TASK, user, max_tokens=4000)
-        return "".join(b.text for b in resp.content if b.type == "text").strip()
+        return self._ask(self.p.models.daily, prompts.DAILY_TASK, user, max_tokens=4000)

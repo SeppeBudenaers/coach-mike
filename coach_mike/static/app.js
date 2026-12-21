@@ -111,7 +111,8 @@ async function loadPlans() {
 
 function renderPlan(p) {
   const ok = !p.errors.length;
-  const ex = p.existing || [];
+  const managed = !!MGR?.manage;
+  const ex = managed ? [] : (p.existing || []);
   const exLoad = ex.reduce((a, e) => a + (e.load || 0), 0);
   $("plan").innerHTML = `<p style="font-size:18px">${esc(p.summary)}</p>
   ${ex.length ? `<div class="check bad" style="background:light-dark(#fff4d6,#3a3010);color:light-dark(#5b4300,#f5dc8c)">Your calendar already has ${ex.length} session${ex.length > 1 ? "s" : ""} on these days that Coach Mike didn't make${exLoad ? ` (load ${exLoad})` : ""}:
@@ -130,7 +131,9 @@ function renderPlan(p) {
     <p style="margin:6px 0">${esc(w.purpose)}</p>
     ${w.text ? `<details><summary>Workout steps (as sent to Intervals.icu)</summary><pre>${esc(w.text)}</pre></details>` : ""}</div></div>`;
   }).join("")}</div>
-  ${ok && p.workouts.length ? `<p style="margin-top:16px"><button class="btn" id="pushBtn">Send to Intervals.icu</button> <span class="small mute">${S.demo ? "Demo: goes to a pretend calendar." : "Replaces Coach Mike's earlier workouts in these days. Your own entries stay."}</span></p>` : ""}`;
+  ${managed && ok ? `<p class="check ok" style="margin-top:16px">On your Intervals.icu calendar ✓</p>` :
+    ok && p.workouts.length ? `<p style="margin-top:16px"><button class="btn" id="pushBtn">Send to Intervals.icu</button> <span class="small mute">${S?.demo ? "Demo: goes to a pretend calendar." : "Replaces Coach Mike's earlier workouts in these days. Your own entries stay."}</span></p>` : ""}`;
+  $("fbBox").hidden = false;
   const pb = $("pushBtn");
   if (pb) pb.addEventListener("click", () => busy(pb, "Sending…", async () => {
     const r = await api("POST", "/api/push");
@@ -228,6 +231,8 @@ function renderSettings() {
     + (s.model_options.some(m => m.id === sel) ? "" : `<option value="${esc(sel)}" selected>${esc(sel)}</option>`);
   $("mPlan").innerHTML = opts(s.models.plan); $("mDaily").innerHTML = opts(s.models.daily);
   modelNote();
+  renderEngines();
+  renderManagerSettings();
 }
 function modelNote() {
   const n = id => (SET.model_options.find(m => m.id === id) || {note: ""}).note;
@@ -264,11 +269,27 @@ function sumNote() {
   $("sumNote").textContent = `Your days add up to ${hm(tot)} a week.`;
 }
 
-async function saveProfile(next, msg) {
+/* ---------- saving (automatic) ---------- */
+const timers = {};
+function autosave(key, fn, delay = 800) {
+  clearTimeout(timers[key]);
+  const el = document.querySelector(`.saved[data-for="${key}"]`);
+  if (el) { el.className = "small mute saved"; el.textContent = "Saving…"; }
+  timers[key] = setTimeout(async () => {
+    try { await fn(); if (el) { el.className = "small saved ok"; el.textContent = "Saved ✓"; } }
+    catch (e) { if (el) { el.className = "small mute saved"; el.textContent = "Not saved"; } toast(e.message, true); }
+  }, delay);
+}
+async function putProfile(next) {
   const r = await api("PUT", "/api/profile", next);
   P = (await api("GET", "/api/profile")).profile;
-  toast(r.saved ? msg : "Updated for now (the example profile isn't saved).");
   if (r.warnings?.length) toast(r.warnings.join(" "), true);
+  if (!r.saved) toast("Updated for now (the example profile isn't saved).");
+  if (MGR?.manage) { MGR.stale = true; renderManager(); }
+}
+async function saveProfile(next, msg) {  // used by goals: re-renders everything
+  await putProfile(next);
+  toast(msg);
   renderGoals(); renderProfileForms();
   await loadStatus();
 }
@@ -276,12 +297,93 @@ async function saveSettings(body, msg) {
   SET = await api("PUT", "/api/settings", body);
   renderSettings(); renderBanner();
   if (msg) toast(msg);
-  await loadStatus();
 }
 async function test(kind, out) {
   out.className = "result"; out.textContent = "Testing…";
   try { const r = await api("POST", `/api/test/${kind}`); out.className = "result ok"; out.textContent = r.detail; }
   catch (e) { out.className = "result bad"; out.textContent = e.message; }
+}
+
+function aboutAthlete() {
+  const b = parseInt($("pBirth").value);
+  return {...P.athlete, name: $("pName").value.trim(), language: $("pLang").value, notes: $("pNotes").value, birth_year: isNaN(b) ? null : b};
+}
+function numbersAthlete() {
+  const athlete = {...P.athlete};
+  for (const [k, label, , kind] of NUMBERS) {
+    const v = $("nb-" + k).value.trim();
+    if (!v) { athlete[k] = null; continue; }
+    if (kind === "pace") {
+      if (!/^\d{1,2}:[0-5]\d$/.test(v)) throw new Error(`${label}: write it as minutes:seconds, like 5:30.`);
+      athlete[k] = v;
+    } else {
+      const n = Number(v);
+      if (!(n > 0)) throw new Error(`${label}: that doesn't look like a number.`);
+      athlete[k] = k.endsWith("_kg") || k === "height_cm" ? n : Math.round(n);
+    }
+  }
+  return athlete;
+}
+function trainingPayload() {
+  const sports = Object.keys(SPORT).filter(k => $("sp-" + k).checked);
+  if (!sports.length) throw new Error("Tick at least one sport.");
+  const days = Object.fromEntries(DAYS.map(d => [d, {minutes: Math.max(0, +$("m-" + d).value || 0), indoor_only: $("i-" + d).checked, note: $("n-" + d).value}]));
+  return {...P, sports, availability: {weekly_hours_max: Math.max(0, +$("maxh").value || 0), days}};
+}
+
+/* ---------- calendar management ---------- */
+let MGR = null;
+const ENGINES = [
+  ["rules", "Rules", "Free, no AI. Plans from your training time, goals and fitness with fixed rules. Can't read feedback."],
+  ["claude_code", "Claude Code", "Uses your Claude Pro or Max subscription, no extra cost. Needs Claude Code installed on this computer."],
+  ["api", "Claude API key", "Pay per use, about $3–5 a month. Works anywhere, most reliable."]];
+const engineLabel = id => (ENGINES.find(e => e[0] === id) || [id, id])[1];
+
+function renderEngines() {
+  const s = SET;
+  const avail = {rules: "Always available.",
+    claude_code: s.claude_code ? "Installed ✓" : "Not installed yet. Open PowerShell and run <code>irm https://claude.ai/install.ps1 | iex</code>, then run <code>claude</code> once and sign in with your Claude account. Then restart Coach Mike.",
+    api: s.claude.key_set ? "Key saved ✓" : 'Add a key under <a href="#settings-connections">Connections</a> first.'};
+  const ok = {rules: true, claude_code: !!s.claude_code, api: s.claude.key_set};
+  $("engines").innerHTML = ENGINES.map(([id, label, note]) => `<label><input type="radio" name="engine" value="${id}" ${s.engine === id ? "checked" : ""} ${(!ok[id] || s.demo) ? "disabled" : ""}>
+    <span><b>${esc(label)}</b><span class="small mute">${esc(note)}</span><br><span class="small">${avail[id]}</span></span></label>`).join("");
+  if (s.demo) $("engines").insertAdjacentHTML("beforeend", `<p class="small mute">Demo data always uses rules. Switch to your real data under Connections.</p>`);
+}
+
+function renderManagerSettings() {
+  if (!MGR) return;
+  const on = MGR.manage;
+  $("mgStatus").className = "status " + (on ? "on" : "off"); $("mgStatus").textContent = on ? "On" : "Off";
+  const t = $("mgToggle"); t.dataset.confirm = ""; t.textContent = on ? "Turn off" : "Turn on"; t.className = on ? "btn quiet" : "btn";
+  $("mgRestore").hidden = !(MGR.backups > 0);
+  $("mgRestore").textContent = `Turn off and bring back my own workouts (${MGR.backups})`;
+}
+
+function renderManager() {
+  const m = MGR;
+  if (!m) return;
+  renderManagerSettings();
+  $("manual").hidden = m.manage;
+  const box = $("mgr");
+  if (m.manage) {
+    const lr = m.last_run || {};
+    box.innerHTML = `<div class="row" style="justify-content:space-between"><h3>Coach Mike is managing your calendar</h3><span class="status on">On</span></div>
+      <p class="${lr.ok === false ? "result bad" : "mute"}" style="margin-bottom:6px">${m.busy ? '<span class="spin"></span> Coach Mike is planning…' : esc(lr.msg || "")}</p>
+      <p class="small mute">${m.planned_until ? `Planned until ${esc(fmtDay(m.planned_until))}. ` : ""}${m.stale ? "You changed your settings: the plan updates in a couple of minutes. " : ""}Engine: ${esc(engineLabel(m.engine))} (<a href="#settings-coach">change</a>).</p>
+      <button class="btn quiet" id="replanBtn">Re-plan now</button>`;
+    $("replanBtn").addEventListener("click", e => busy(e.currentTarget, "Planning… up to a minute", async () => {
+      MGR = await api("POST", "/api/manager", {replan: true}); renderManager(); toast("Plan updated on your calendar.");
+    }));
+    if (m.plan) renderPlan(m.plan);
+  } else {
+    box.innerHTML = `<h3>Let Coach Mike run your calendar</h3>
+      <p class="mute">Turn it on and Coach Mike plans the coming week by itself, puts it straight on your Intervals.icu calendar and keeps it up to date. No sending needed.</p>
+      <a class="btn" href="#settings-coach">Set it up</a>`;
+  }
+  $("fbList").innerHTML = m.feedback?.length ? "What you've told Coach Mike so far:<ul>" + m.feedback.map(f => `<li>${esc(f.text)}</li>`).join("") + "</ul>" : "";
+}
+async function loadManager() {
+  try { MGR = await api("GET", "/api/manager"); renderManager(); } catch (e) { /* not connected yet */ }
 }
 
 /* ---------- loading ---------- */
@@ -298,6 +400,7 @@ async function load() {
     renderProfileForms(); renderSettings(); renderGoals();
   } catch (e) { toast(e.message, true); }
   await loadStatus();
+  await loadManager();
 }
 
 /* ---------- events ---------- */
@@ -310,6 +413,14 @@ $("saved").addEventListener("click", e => {
   const b = e.target.closest("[data-open]");
   if (b) busy(b, "Opening…", async () => renderPlan(await api("POST", "/api/plans/open", {file: b.dataset.open})));
 });
+$("fbBtn").addEventListener("click", e => busy(e.currentTarget, "Re-planning… up to a minute", async () => {
+  const text = $("fbText").value.trim();
+  if (!text) throw new Error("Write what you'd like to change.");
+  const r = await api("POST", "/api/feedback", {text});
+  MGR = r; $("fbText").value = ""; $("fbNote").textContent = r.note || "";
+  if (r.plan) renderPlan(r.plan);
+  renderManager();
+}));
 $("addGoal").addEventListener("click", () => openGoal(null));
 $("goalList").addEventListener("click", e => {
   const ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-del]");
@@ -320,62 +431,68 @@ $("goalList").addEventListener("click", e => {
     busy(del, "Deleting…", () => saveProfile({...P, goals: P.goals.filter((_, j) => j !== i)}, `Deleted "${g.title}".`));
   }
 });
-$("avail").addEventListener("input", sumNote);
-$("pSave").addEventListener("click", e => busy(e.currentTarget, "Saving…", () => {
-  const b = parseInt($("pBirth").value);
-  const athlete = {...P.athlete, name: $("pName").value.trim(), language: $("pLang").value, notes: $("pNotes").value,
-    birth_year: isNaN(b) ? null : b};
-  return saveProfile({...P, athlete}, "Saved.");
-}));
-$("nSave").addEventListener("click", e => busy(e.currentTarget, "Saving…", () => {
-  const athlete = {...P.athlete};
-  for (const [k, label, , kind] of NUMBERS) {
-    const v = $("nb-" + k).value.trim();
-    if (!v) { athlete[k] = null; continue; }
-    if (kind === "pace") {
-      if (!/^\d{1,2}:[0-5]\d$/.test(v)) throw new Error(`${label}: write it as minutes:seconds, like 5:30.`);
-      athlete[k] = v;
-    } else {
-      const n = Number(v);
-      if (!(n > 0)) throw new Error(`${label}: that doesn't look like a number.`);
-      athlete[k] = k.endsWith("_kg") || k === "height_cm" ? n : Math.round(n);
-    }
-  }
-  return saveProfile({...P, athlete}, "Numbers saved.");
-}));
+
+// Settings save themselves.
+["pName", "pLang", "pBirth", "pNotes"].forEach(id => $(id).addEventListener("input", () => autosave("about", () => putProfile({...P, athlete: aboutAthlete()}))));
+$("numbers").addEventListener("change", () => autosave("numbers", () => putProfile({...P, athlete: numbersAthlete()}), 200));
+const saveTraining = () => { sumNote(); autosave("training", () => putProfile(trainingPayload())); };
+$("sports").addEventListener("change", saveTraining);
+$("avail").addEventListener("input", saveTraining);
+$("maxh").addEventListener("input", saveTraining);
 $("nRefresh").addEventListener("click", e => busy(e.currentTarget, "Refreshing…", async () => {
   await loadStatus();
   if (S.error) throw new Error(S.error);
   toast(Object.keys(S.numbers?.intervals || {}).length ? "Updated from Intervals.icu." : "Intervals.icu didn't return any numbers. Fill them in yourself.");
 }));
-$("tSave").addEventListener("click", e => busy(e.currentTarget, "Saving…", () => {
-  const sports = Object.keys(SPORT).filter(k => $("sp-" + k).checked);
-  if (!sports.length) throw new Error("Tick at least one sport.");
-  const days = Object.fromEntries(DAYS.map(d => [d, {minutes: Math.max(0, +$("m-" + d).value || 0), indoor_only: $("i-" + d).checked, note: $("n-" + d).value}]));
-  return saveProfile({...P, sports, availability: {weekly_hours_max: Math.max(0, +$("maxh").value || 0), days}}, "Training time saved.");
-}));
-$("modeDemo").addEventListener("change", () => saveSettings({demo: true}, "Now showing demo data.").catch(e => toast(e.message, true)));
-$("modeReal").addEventListener("change", () => saveSettings({demo: false}, "Now using your real data.").catch(e => toast(e.message, true)));
-$("ivSave").addEventListener("click", e => busy(e.currentTarget, "Saving…", async () => {
-  const body = {athlete_id: $("ivAthlete").value};
-  if ($("ivKey").value.trim()) body.intervals_key = $("ivKey").value;
-  await saveSettings(body, "Intervals.icu settings saved.");
-  $("ivKey").value = "";
-  if (SET.intervals.key_set) await test("intervals", $("ivResult"));
-}));
+$("modeDemo").addEventListener("change", () => saveSettings({demo: true}, "Now showing demo data.").then(() => { loadStatus(); loadManager(); }).catch(e => toast(e.message, true)));
+$("modeReal").addEventListener("change", () => saveSettings({demo: false}, "Now using your real data.").then(() => { loadStatus(); loadManager(); }).catch(e => toast(e.message, true)));
+$("ivKey").addEventListener("change", () => {
+  const key = $("ivKey").value.trim();
+  if (!key) return;
+  saveSettings({intervals_key: key}, "Intervals.icu key saved.").then(() => { $("ivKey").value = ""; return test("intervals", $("ivResult")); }).catch(e => toast(e.message, true));
+});
+$("ivAthlete").addEventListener("change", () => saveSettings({athlete_id: $("ivAthlete").value}, "Athlete ID saved.").catch(e => toast(e.message, true)));
 $("ivTest").addEventListener("click", e => busy(e.currentTarget, "Testing…", () => test("intervals", $("ivResult"))));
-$("ivClear").addEventListener("click", e => busy(e.currentTarget, "Removing…", async () => { await saveSettings({clear_intervals_key: true, demo: true}, "Key removed. Back to demo data."); $("ivResult").textContent = ""; }));
-$("clSave").addEventListener("click", e => busy(e.currentTarget, "Saving…", async () => {
-  if (!$("clKey").value.trim()) throw new Error("Paste your Claude API key first.");
-  await saveSettings({claude_key: $("clKey").value}, "Claude key saved.");
-  $("clKey").value = "";
-  await test("claude", $("clResult"));
-}));
+$("ivClear").addEventListener("click", e => busy(e.currentTarget, "Removing…", async () => { await saveSettings({clear_intervals_key: true, demo: true}, "Key removed. Back to demo data."); $("ivResult").textContent = ""; loadStatus(); }));
+$("clKey").addEventListener("change", () => {
+  const key = $("clKey").value.trim();
+  if (!key) return;
+  saveSettings({claude_key: key}, "Claude key saved.").then(() => { $("clKey").value = ""; return test("claude", $("clResult")); }).catch(e => toast(e.message, true));
+});
 $("clTest").addEventListener("click", e => busy(e.currentTarget, "Testing…", () => test("claude", $("clResult"))));
 $("clClear").addEventListener("click", e => busy(e.currentTarget, "Removing…", async () => { await saveSettings({clear_claude_key: true}, "Claude key removed."); $("clResult").textContent = ""; }));
-$("mPlan").addEventListener("change", modelNote);
-$("mDaily").addEventListener("change", modelNote);
-$("mSave").addEventListener("click", e => busy(e.currentTarget, "Saving…", () => saveSettings({models: {plan: $("mPlan").value, daily: $("mDaily").value}}, "Models saved.")));
+$("mPlan").addEventListener("change", () => { modelNote(); autosave("models", () => saveSettings({models: {plan: $("mPlan").value, daily: $("mDaily").value}}), 100); });
+$("mDaily").addEventListener("change", () => { modelNote(); autosave("models", () => saveSettings({models: {plan: $("mPlan").value, daily: $("mDaily").value}}), 100); });
+$("engines").addEventListener("change", e => {
+  if (e.target.name === "engine") autosave("engine", async () => { await saveSettings({engine: e.target.value}); await loadManager(); }, 100);
+});
+$("mgToggle").addEventListener("click", e => {
+  const b = e.currentTarget;
+  if (!MGR.manage && b.dataset.confirm !== "1") {
+    b.dataset.confirm = "1"; b.textContent = "Yes, replace my planned workouts";
+    $("mgResult").className = "result"; $("mgResult").textContent = "Coach Mike will remove the workouts planned from tomorrow on (it keeps a copy) and put its own plan in their place.";
+    return;
+  }
+  busy(b, MGR.manage ? "Turning off…" : "Planning your week… up to a minute", async () => {
+    MGR = await api("POST", "/api/manager", {manage: !MGR.manage});
+    $("mgResult").className = "result ok";
+    $("mgResult").textContent = MGR.manage ? (MGR.last_run?.msg || "On.") : "Off. Coach Mike's planned workouts stay on your calendar until you change them.";
+    renderManager(); loadStatus();
+  });
+});
+$("mgRestore").addEventListener("click", e => {
+  const b = e.currentTarget;
+  if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Yes: remove Coach Mike's future workouts and bring mine back"; return; }
+  busy(b, "Restoring…", async () => {
+    const r = await api("POST", "/api/restore");
+    MGR = r; b.dataset.confirm = "";
+    $("mgResult").className = "result ok"; $("mgResult").textContent = `Brought back ${r.restored} of your workouts. Calendar management is off.`;
+    renderManager(); loadStatus();
+  });
+});
+
+// While managing, check now and then for updates from the background planner.
+setInterval(() => { if (MGR?.manage && !document.hidden) loadManager(); }, 60000);
 
 route();
 load();

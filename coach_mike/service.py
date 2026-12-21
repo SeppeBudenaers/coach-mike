@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+import json
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .coach import METRIC_KEYS, Coach, Snapshot, gather
 from .config import Profile
-from .intervals import TAG
+from .intervals import TAG, is_ours
 from .workouts import WeekPlan, to_intervals_event, to_intervals_text
 
 DATA = Path("data")
@@ -71,26 +72,102 @@ def metrics(profile: Profile, snap_numbers: dict) -> dict:
     return {"intervals": snap_numbers, "manual": manual, "effective": {**snap_numbers, **manual}}
 
 
-def make_plan(profile: Profile, ic, start: date, days: int, coach=None) -> tuple[WeekPlan, list[str], Path]:
+def make_plan(profile: Profile, ic, start: date, days: int, coach=None, feedback: list[str] | None = None,
+              prefix: str = "plan-") -> tuple[WeekPlan, list[str], Path]:
     today = date.today()
     end = start + timedelta(days=days - 1)
     snap: Snapshot = gather(ic, today, start, end)
-    plan, errs = (coach or Coach(profile)).plan(snap, start, days)
+    plan, errs = (coach or Coach(profile)).plan(snap, start, days, feedback=feedback)
     DATA.mkdir(exist_ok=True)
-    out = DATA / f"plan-{start.isoformat()}.json"
+    out = DATA / f"{prefix}{start.isoformat()}.json"
     out.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
     return plan, errs, out
 
 
-def push(ic, plan: WeekPlan) -> tuple[int, int]:
-    """Replace Coach Mike's workouts in the plan's date range. Returns (pushed, replaced)."""
+def push(ic, plan: WeekPlan, window: tuple[date, date] | None = None) -> tuple[int, int]:
+    """Replace Coach Mike's workouts in the window (default: the plan's dates). Returns (pushed, replaced)."""
     days = sorted(w.day for w in plan.workouts)
-    if not days:
-        return 0, 0
-    removed = ic.delete_our_workouts(days[0], days[-1])
+    if window is None:
+        if not days:
+            return 0, 0
+        window = (days[0], days[-1])
+    removed = ic.delete_our_workouts(*window)
     events = [to_intervals_event(w, f"{TAG}{w.date}:{i}") for i, w in enumerate(plan.workouts)]
-    ic.create_events(events)
+    if events:
+        ic.create_events(events)
     return len(events), removed
+
+
+def backup_file(demo: bool = False) -> Path:
+    """Where removed workouts are kept. Demo mode has its own files so it can never touch the real calendar."""
+    return DATA / ("demo-removed-workouts.json" if demo else "removed-workouts.json")
+
+
+def feedback_file(demo: bool = False) -> Path:
+    return DATA / ("demo-feedback.json" if demo else "feedback.json")
+# Fields copied back when restoring a removed workout.
+RESTORE_FIELDS = ("category", "start_date_local", "type", "name", "description", "moving_time", "icu_training_load", "target")
+
+
+def _read(path: Path) -> list:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+
+
+def _write(path: Path, data) -> None:
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def take_over(ic, plan: WeekPlan, start: date, end: date, backup_path: Path | None = None) -> dict:
+    """Make Coach Mike's plan the only workouts in [start, end]: back up and remove the others, replace ours.
+
+    Only planned WORKOUT entries from today on are touched; notes, races and finished activities stay.
+    """
+    today = date.today()
+    own = [e for e in ic.events(max(start, today), end, category="WORKOUT")
+           if not is_ours(e) and str(e.get("start_date_local", ""))[:10] >= today.isoformat()]
+    backup_path = backup_path or backup_file()
+    if own:
+        backup = _read(backup_path)
+        stamp = datetime.now().isoformat(timespec="seconds")
+        backup += [{"removed_at": stamp, **{k: e.get(k) for k in RESTORE_FIELDS if e.get(k) is not None}} for e in own]
+        _write(backup_path, backup)  # saved before anything is deleted
+        for e in own:
+            ic.delete_event(e["id"])
+    pushed, replaced = push(ic, plan, window=(start, end))
+    return {"pushed": pushed, "replaced": replaced, "removed_own": len(own)}
+
+
+def restore_removed(ic, backup_path: Path | None = None) -> int:
+    """Put back the workouts Coach Mike removed (those still in the future) and remove Coach Mike's future ones."""
+    today = date.today()
+    ic.delete_our_workouts(today + timedelta(days=1), today + timedelta(days=365))
+    backup_path = backup_path or backup_file()
+    backup = _read(backup_path)
+    future = [b for b in backup if str(b.get("start_date_local", ""))[:10] > today.isoformat()]
+    if future:
+        ic.create_events([{k: b[k] for k in RESTORE_FIELDS if k in b} for b in future])
+    _write(backup_path, [b for b in backup if b not in future])
+    return len(future)
+
+
+def backup_count(backup_path: Path | None = None) -> int:
+    today = date.today().isoformat()
+    return sum(1 for b in _read(backup_path or backup_file()) if str(b.get("start_date_local", ""))[:10] > today)
+
+
+def feedback_list(path: Path | None = None) -> list[dict]:
+    return _read(path or feedback_file())
+
+
+def add_feedback(text: str, path: Path | None = None) -> None:
+    path = path or feedback_file()
+    fb = _read(path)
+    fb.append({"at": datetime.now().isoformat(timespec="seconds"), "text": text.strip()[:1000]})
+    _write(path, fb[-50:])
 
 
 def plan_view(plan: WeekPlan, errs: list[str]) -> dict:

@@ -83,6 +83,9 @@ class FakeIntervals:
             self._next_id += 1
         return events
 
+    def delete_event(self, event_id) -> None:
+        self._events = [e for e in self._events if e["id"] != event_id]
+
     def delete_our_workouts(self, oldest: date, newest: date) -> int:
         mine = [e for e in self.events(oldest, newest, "WORKOUT") if str(e.get("external_id", "")).startswith(TAG)]
         self._events = [e for e in self._events if e not in mine]
@@ -146,7 +149,7 @@ class DemoCoach:
                 if g.sport == sport or (g.sport == "triathlon") or (g.type == "body_weight"):
                     _GOAL_IDS.setdefault(sport, []).append(g.id)
 
-    def plan(self, snap, start: date, days: int) -> tuple[WeekPlan, list[str]]:
+    def plan(self, snap, start: date, days: int, feedback: list[str] | None = None) -> tuple[WeekPlan, list[str]]:
         # Shorten sessions step by step until the plan fits the safe load ramp.
         for factor in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5):
             plan = self._build(start, days, factor)
@@ -181,17 +184,17 @@ class DemoCoach:
                     workouts.append(_run(iso, min(m, 50)))
                 elif kind == "swim":
                     workouts.append(_swim(iso, min(m, 50)))
-        return WeekPlan(summary="Demo plan, built with fixed rules (no AI): a long ride, shorter rides, easy runs "
+        return WeekPlan(summary="Plan built with fixed rules (no AI): a long ride, shorter rides, easy runs "
                                 "and swims, fitted to your available days and a safe load increase.",
                         workouts=workouts)
 
     def today(self, snap) -> str:
         t = snap.today.isoformat()
         todays = [e for e in snap.calendar if e["date"] == t and e["category"] == "WORKOUT"]
-        race = next((a for a in snap.activities if "Racing" in (a["name"] or "")), None)
-        msg = [f"Morning {self.p.athlete.name}! (Demo message, written by rules, not by Claude.)"]
+        race = next((a for a in reversed(snap.activities) if "Rac" in (a["name"] or "")), None)
+        msg = [f"Morning {self.p.athlete.name}! (Written by rules, not by Claude.)"]
         if race:
-            msg.append(f"Saw your unplanned {race['name']} on {race['date']}: {race['minutes']} min, load {race['load']}. Nice side quest.")
+            msg.append(f"Saw your race {race['name']} on {race['date']}: {race['minutes']} min, load {race['load']}. Nice side quest.")
         if todays:
             msg.append(f"Today: {todays[0]['name']}. Keep the easy parts truly easy.")
         else:

@@ -51,15 +51,25 @@
 <section data-page="plan" class="band" hidden>
   <div class="wrap">
     <h1>Plan</h1>
-    <p class="mute">Coach Mike plans around your goals, your training time and how tired you are. Every plan is checked against safety rules before you can send it.</p>
-    <div class="controls">
-      <label class="field" for="start">First day<input type="date" id="start"></label>
-      <label class="field" for="days">Days<select id="days"><option>3</option><option>5</option><option selected>7</option><option>10</option><option>14</option></select></label>
-      <button class="btn" id="planBtn">Make a plan</button>
-      <span class="small mute" id="planNote"></span>
+    <p class="mute">Coach Mike plans around your goals, your training time and how tired you are. Every plan is checked against safety rules.</p>
+    <div class="card" id="mgr"></div>
+    <div id="manual">
+      <div class="controls">
+        <label class="field" for="start">First day<input type="date" id="start"></label>
+        <label class="field" for="days">Days<select id="days"><option>3</option><option>5</option><option selected>7</option><option>10</option><option>14</option></select></label>
+        <button class="btn" id="planBtn">Make a plan</button>
+        <span class="small mute" id="planNote"></span>
+      </div>
+      <div id="saved" class="row" style="margin-bottom:18px"></div>
     </div>
-    <div id="saved" class="row" style="margin-bottom:18px"></div>
     <div id="plan"><div class="empty">No plan yet. Pick a first day and press <b>Make a plan</b>, or open a saved one.</div></div>
+    <div class="card" id="fbBox" style="margin-top:18px" hidden>
+      <h3>Not happy with it?</h3>
+      <p class="mute">Tell Coach Mike what to change, like "Thursday is too hard", "no swimming this week" or "I'd rather ride outside on Saturday". It re-plans and remembers it for next time.</p>
+      <label class="field" for="fbText">Your feedback<textarea id="fbText"></textarea></label>
+      <div class="row" style="margin-top:12px"><button class="btn" id="fbBtn">Update my plan</button><span class="small mute" id="fbNote"></span></div>
+      <div id="fbList" class="small mute" style="margin-top:12px"></div>
+    </div>
   </div>
 </section>
 
@@ -107,18 +117,17 @@
         <p class="mute">Try everything with made-up data first. Switch to your own once Intervals.icu is connected.</p>
         <div class="mode">
           <label><input type="radio" name="mode" value="demo" id="modeDemo"><span><b>Demo data</b><span class="small mute">Made-up training, a rule-based coach. Free, nothing is sent anywhere.</span></span></label>
-          <label><input type="radio" name="mode" value="real" id="modeReal"><span><b>My real data</b><span class="small mute">Your Intervals.icu data, planned by Claude. <span id="realHint"></span></span></span></label>
+          <label><input type="radio" name="mode" value="real" id="modeReal"><span><b>My real data</b><span class="small mute">Your Intervals.icu data and calendar. <span id="realHint"></span></span></span></label>
         </div>
       </div>
       <div class="card">
         <div class="row" style="justify-content:space-between"><h3>Intervals.icu</h3><span class="status off" id="ivStatus">Not connected</span></div>
-        <p class="mute">Where Coach Mike reads your rides, runs and swims, and puts your workouts. Find your key on intervals.icu under <b>Settings → Developer Settings → API key</b>.</p>
+        <p class="mute">Where Coach Mike reads your rides, runs and swims, and puts your workouts. Find your key on intervals.icu under <b>Settings → Developer Settings → API key</b>. Paste it and it saves and tests itself.</p>
         <div class="grid2">
           <label class="field" for="ivKey">API key<input type="password" id="ivKey" autocomplete="off" placeholder="Paste your key"></label>
           <label class="field" for="ivAthlete">Athlete ID <small>Leave at 0 unless you know you need another</small><input type="text" id="ivAthlete"></label>
         </div>
         <div class="row" style="margin-top:14px">
-          <button class="btn" id="ivSave">Save</button>
           <button class="btn quiet" id="ivTest">Test connection</button>
           <button class="btn danger" id="ivClear" hidden>Remove key</button>
         </div>
@@ -126,10 +135,9 @@
       </div>
       <div class="card">
         <div class="row" style="justify-content:space-between"><h3>Claude</h3><span class="status off" id="clStatus">No key saved</span></div>
-        <p class="mute">The AI that writes your plans and messages. Create a key at <b>platform.claude.com → API keys</b>. Usage is billed to that account: about $3–5 a month with daily use.</p>
+        <p class="mute">Only needed if you choose the Claude API under Settings → Coach. Create a key at <b>platform.claude.com → API keys</b>; usage is billed to that account (about $3–5 a month with daily use). Your Claude Pro or Max subscription is separate and doesn't include API use.</p>
         <label class="field" for="clKey">API key<input type="password" id="clKey" autocomplete="off" placeholder="sk-ant-…"></label>
         <div class="row" style="margin-top:14px">
-          <button class="btn" id="clSave">Save</button>
           <button class="btn quiet" id="clTest">Test connection</button>
           <button class="btn danger" id="clClear" hidden>Remove key</button>
         </div>
@@ -140,7 +148,7 @@
 
     <div data-sub="profile" hidden>
       <div class="card">
-        <h3>About you</h3>
+        <div class="row" style="justify-content:space-between"><h3>About you</h3><span class="small mute saved" data-for="about"></span></div>
         <p class="mute">Coach Mike uses this to talk to you and to keep goals safe.</p>
         <div class="grid2">
           <label class="field" for="pName">Name<input type="text" id="pName" autocomplete="given-name"></label>
@@ -150,19 +158,19 @@
           <label class="field" for="pBirth">Birth year <small>Optional</small><input type="number" id="pBirth" min="1920" max="2020"></label>
         </div>
         <label class="field" for="pNotes" style="margin-top:14px">Anything the coach should know <small>Injuries, equipment, preferences, e.g. "Knee hurts after 15 km. Smart trainer, no power meter outside."</small><textarea id="pNotes"></textarea></label>
-        <p style="margin-top:14px"><button class="btn" id="pSave">Save</button></p>
+
       </div>
       <div class="card">
-        <div class="row" style="justify-content:space-between"><h3>Your numbers</h3><button class="btn quiet" id="nRefresh">Refresh from Intervals.icu</button></div>
+        <div class="row" style="justify-content:space-between"><h3>Your numbers</h3><span class="row"><span class="small mute saved" data-for="numbers"></span><button class="btn quiet" id="nRefresh">Refresh from Intervals.icu</button></span></div>
         <p class="mute">Coach Mike sets workout targets from these. They come from your Intervals.icu settings; type a value only to override it, or clear it to go back to Intervals.icu.</p>
         <div class="grid3" id="numbers"></div>
-        <p style="margin-top:14px"><button class="btn" id="nSave">Save numbers</button></p>
+
       </div>
     </div>
 
     <div data-sub="training" hidden>
       <div class="card">
-        <h3>Sports</h3>
+        <div class="row" style="justify-content:space-between"><h3>Sports</h3><span class="small mute saved" data-for="training"></span></div>
         <p class="mute">Coach Mike only plans the sports you tick.</p>
         <div class="sports" id="sports"></div>
       </div>
@@ -174,20 +182,30 @@
           <label class="field" for="maxh">Max hours per week<input type="number" id="maxh" min="0" max="40" step="0.5" style="width:140px"></label>
           <span class="small mute" id="sumNote" style="padding-bottom:12px"></span>
         </div>
-        <button class="btn" id="tSave">Save</button>
+
       </div>
     </div>
 
     <div data-sub="coach" hidden>
       <div class="card">
-        <h3>Claude models</h3>
+        <div class="row" style="justify-content:space-between"><h3>Let Coach Mike manage my calendar</h3><span class="status off" id="mgStatus">Off</span></div>
+        <p class="mute">When this is on, Coach Mike keeps the coming week planned by itself and puts every session straight on your Intervals.icu calendar. It <b>removes other planned workouts</b> from tomorrow on (notes, races and finished activities stay), and keeps a copy of everything it removes so you can bring it back. It re-plans when you change your goals, training time or numbers, and when you give feedback on the Plan page.</p>
+        <div class="row"><button class="btn" id="mgToggle">Turn on</button><button class="btn danger" id="mgRestore" hidden>Turn off and bring back my own workouts</button></div>
+        <div class="result" id="mgResult"></div>
+      </div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between"><h3>Coach engine</h3><span class="small mute saved" data-for="engine"></span></div>
+        <p class="mute">Who does the thinking.</p>
+        <div class="mode" id="engines"></div>
+      </div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between"><h3>Claude models</h3><span class="small mute saved" data-for="models"></span></div>
         <p class="mute">Which Claude model does which job. Prices are per million tokens, in / out.</p>
         <div class="grid2">
           <label class="field" for="mPlan">Weekly plan <small>A few calls a week</small><select id="mPlan"></select></label>
           <label class="field" for="mDaily">Daily message <small>About once a day</small><select id="mDaily"></select></label>
         </div>
         <p class="small mute" id="mNote" style="margin-top:10px"></p>
-        <button class="btn" id="mSave">Save</button>
       </div>
     </div>
   </div>

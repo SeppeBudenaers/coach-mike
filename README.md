@@ -31,8 +31,30 @@ The pitch page is in [docs/index.html](docs/index.html).
    - **About you:** name, language and notes, plus your numbers (weight, height, FTP, heart rates, threshold
      paces). These are filled in from Intervals.icu; type a value only to override it.
    - **Training time:** which sports, and how many minutes you can train each day.
-   - **Coach:** which Claude model plans your week and writes your daily message.
+   - **Coach:** the coach engine, calendar management, and which Claude model does which job.
    - Goals are on the **Goals** page.
+
+Settings save themselves as you change them.
+
+### Coach engine
+
+- **Rules:** free, no AI. Plans from your training time, goals and fitness with fixed rules.
+- **Claude Code:** uses your Claude Pro or Max subscription at no extra cost. Install it once (Windows PowerShell:
+  `irm https://claude.ai/install.ps1 | iex`, Mac: `curl -fsSL https://claude.ai/install.sh | bash`), run `claude`
+  once to sign in, then restart Coach Mike.
+- **Claude API key:** pay per use, about $3–5 a month. A Pro or Max subscription doesn't include API use.
+
+### Let Coach Mike manage your calendar
+
+Turn this on under **Settings → Coach** and Coach Mike runs your calendar while the app is running:
+
+- it keeps the coming week planned and puts every session straight on your Intervals.icu calendar (no send button)
+- it removes other planned workouts from tomorrow on, after saving a copy; notes, races and finished activities stay
+- it re-plans a couple of minutes after you change your goals, training time or numbers
+- on the **Plan** page you can tell it what you don't like ("Thursday is too hard"); it re-plans and remembers it
+- **Turn off and bring back my own workouts** removes Coach Mike's future sessions and restores everything it removed
+
+Demo mode has its own separate state, so trying things in demo never touches your real calendar.
 
 Until you connect Intervals.icu, the app runs on made-up demo data with a rule-based coach, so you can try
 everything for free.
