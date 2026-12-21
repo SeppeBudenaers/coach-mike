@@ -330,6 +330,94 @@ def test_training_block_rules_and_weekly_plans_follow_it(monkeypatch, tmp_path, 
     assert app.post_block({"clear": True})["block"] is None
 
 
+def test_unplanned_detection(profile):
+    from coach_mike import sync
+
+    planned = [ride("2027-01-05")]  # 60 easy minutes
+    act = lambda **kw: {"date": "2027-01-05", "sport": "ride", "type": "VirtualRide", "name": "Zwift", "minutes": 60,
+                        "load": planned[0].load, **kw}
+    assert sync.is_planned_session(act(), planned)
+    assert not sync.is_planned_session(act(name="Race: Zwift Racing League"), planned)
+    assert not sync.is_planned_session(act(date="2027-01-06"), planned)
+    assert not sync.is_planned_session(act(minutes=150, load=160), planned)
+    assert not sync.matters(act(minutes=10)) and not sync.matters(act(type="Walk", load=None))
+
+
+def test_rule_revision_drops_covered_session_and_eases_the_next_day(profile):
+    from coach_mike import sync
+
+    current = WeekPlan(summary="", workouts=[intervals_ride("2027-01-05"), ride("2027-01-07"), ride("2027-01-09")])
+    race = {"date": "2027-01-04", "sport": "ride", "type": "VirtualRide", "name": "Zwift race", "minutes": 60, "load": 70}
+    start = date(2027, 1, 5)
+    done = sync.done_before([race], start, 5, date(2027, 1, 4))
+    assert done.load == 70 and done.hard_days == {date(2027, 1, 4)}
+    plan, errs = sync.rule_revision(current, [race], profile, start, 5, 300, done)
+    assert errs == []
+    assert [w.date for w in plan.workouts] == ["2027-01-07", "2027-01-09"]  # the race covered the VO2 session
+    assert "covered VO2" in plan.summary
+
+    long_window = sync.done_before([race], start, 9, date(2027, 1, 4))
+    assert long_window.load == 70 and long_window.span == 10  # a window over a week still counts it
+
+    easy = {**race, "name": "Extra spin", "load": 30}
+    plan, errs = sync.rule_revision(current, [easy], profile, start, 5, 100, sync.done_before([easy], start, 5, date(2027, 1, 4)))
+    assert errs == [] and sum(w.load for w in plan.workouts) <= 150 - 30  # counted as extra load
+
+
+def test_sync_revises_the_calendar_after_an_unplanned_race(monkeypatch, tmp_path):
+    from coach_mike import service
+    from coach_mike import settings as st
+    from coach_mike.web import App
+
+    monkeypatch.setattr(service, "DATA", tmp_path)
+    monkeypatch.setattr(st, "SETTINGS", tmp_path / "settings.json")
+    app = App(str(EXAMPLE), demo=True)
+    app.post_manager({"manage": True})
+    assert app.sync() is None  # first look only notes what's already there
+    before = service.load_sent(True)
+    assert before
+
+    history = app.ic.activities
+    big = {"id": "r1", "start_date_local": f"{date.today()}T10:00:00", "type": "VirtualRide", "name": "Zwift race",
+           "moving_time": 3 * 3600, "distance": 90000, "icu_training_load": 250}
+    app.ic.activities = lambda a, b: history(a, b) + [big]
+
+    def broken(*a, **kw):
+        raise ValueError("offline")
+
+    send = app._send
+    app._send = broken
+    with pytest.raises(ValueError):
+        app.sync()
+    app._send = send
+
+    msg = app.sync()  # tried again after the failure
+    assert "Zwift race" in msg
+    after = service.load_sent(True)
+    assert sum(w.load for w in after) < sum(w.load for w in before)
+    ours = [e for e in app.ic._events if str(e.get("external_id", "")).startswith("coach-mike:")]
+    assert sorted(e["name"] for e in ours) == sorted(w.name for w in after)
+    assert app.sync() is None  # each activity is judged once
+
+
+def test_coach_is_told_about_unplanned_training(profile):
+    from coach_mike.coach import Snapshot
+    from coach_mike.rules import Done
+
+    seen = {}
+
+    def parse(**kw):
+        seen["user"] = kw["messages"][0]["content"]
+        return SimpleNamespace(stop_reason="end_turn", parsed_output=WeekPlan(summary="", workouts=[]))
+
+    fake = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(parse=parse)))
+    Coach(profile, client=fake).plan(Snapshot(MON, [], {}, recent_load=200), MON, 4,
+                                     current=WeekPlan(summary="", workouts=[ride("2027-01-05")]),
+                                     unplanned=[{"name": "Zwift race"}], done=Done(load=100))
+    assert "wasn't planned" in seen["user"] and "Zwift race" in seen["user"]
+    assert '"load_cap_for_window": 120' in seen["user"]
+
+
 def test_schema_file_is_up_to_date():
     import json
 

@@ -16,15 +16,16 @@ from urllib.parse import parse_qsl
 import requests
 from pydantic import ValidationError
 
-from . import service
+from . import service, sync
 from . import settings as st
 from .coach import find_claude_code
 from .config import Profile, default_profile_path, load_profile
-from .intervals import IntervalsError
+from .intervals import IntervalsError, summarize_activity
 from .rules import check_plan
 from .workouts import WeekPlan
 
 STATIC = Path(__file__).parent / "static"
+SYNC_EVERY = timedelta(minutes=15)  # how often to look for new activities
 EXAMPLE = Path("profiles/example.json")
 STARTER = {
     "$schema": "./profile.schema.json",
@@ -52,6 +53,7 @@ class App:
         self.plan_lock = threading.Lock()
         self._ic = None
         self._coach = None
+        self._synced_at: datetime | None = None
 
     # --- mode and clients ----------------------------------------------------
     @property
@@ -158,7 +160,7 @@ class App:
                 plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, prefix=self._prefix, block=service.load_block(self.demo))
                 if errs:
                     raise ValueError("the plan broke the safety rules: " + "; ".join(errs[:3]))
-                res = service.take_over(self.ic, plan, start, end, self._backup)
+                res = self._send(plan, start, end)
             except Exception as e:
                 s["last_run"] = {"at": datetime.now().isoformat(timespec="seconds"), "ok": False,
                                  "msg": f"Couldn't update your plan: {e}"}
@@ -174,6 +176,92 @@ class App:
         finally:
             self.plan_lock.release()
 
+    def _send(self, plan: WeekPlan, start: date, end: date) -> dict:
+        """Put a plan on the calendar and remember what was sent."""
+        res = service.take_over(self.ic, plan, start, end, self._backup)
+        service.record_sent(plan, start, end, self.demo)
+        return res
+
+    # --- unplanned training ----------------------------------------------------
+    def _sent(self) -> list:
+        """What's on the calendar. Installs from before this was recorded fall back to the last plan sent."""
+        if service.sent_file(self.demo).exists():
+            return service.load_sent(self.demo)
+        shown = self._shown()
+        return shown[0].workouts if shown else []
+
+    def sync(self) -> str | None:
+        """Look for training that wasn't planned and revise the days ahead. Returns what it did, or None."""
+        if not self.managing or not self.plan_lock.acquire(blocking=False):
+            return None
+        try:
+            s = self._mload()
+            today = date.today()
+            raw = self.ic.activities(today - timedelta(days=42), today)
+            recent = (today - timedelta(days=sync.LOOKBACK_DAYS)).isoformat()
+            # activities without a duration can't be read (e.g. via Strava): leave them for later
+            new = [(str(a.get("id") or a.get("start_date_local")), summarize_activity(a)) for a in raw
+                   if a.get("moving_time") and str(a.get("start_date_local", ""))[:10] >= recent]
+            if s.get("seen") is None:  # first look: what's there already was known when the plan was made
+                s["seen"] = [i for i, _ in new]
+                self._msave(s)
+                return None
+            new = [(i, a) for i, a in new if i not in s["seen"]]
+            if not new:
+                return None
+            sent = self._sent()
+            unplanned = sorted((a for _, a in new if sync.matters(a) and not sync.is_planned_session(a, sent)),
+                               key=lambda a: a["date"])
+            msg = None
+            if unplanned:
+                try:
+                    msg = self._revise(s, unplanned, sent, [summarize_activity(a) for a in raw])
+                except Exception as e:  # leave them unseen, so the next look tries again
+                    s["last_run"] = {"at": datetime.now().isoformat(timespec="seconds"), "ok": False,
+                                     "msg": f"Couldn't adjust your plan: {e}"}
+                    self._msave(s)
+                    raise
+            s["seen"] = (s["seen"] + [i for i, _ in new])[-500:]
+            if msg:
+                s["last_run"] = {"at": datetime.now().isoformat(timespec="seconds"), "ok": True, "msg": msg}
+            self._msave(s)
+            return msg
+        finally:
+            self.plan_lock.release()
+
+    def _revise(self, s: dict, unplanned: list[dict], sent: list, activities: list[dict]) -> str | None:
+        """Judge the unplanned training against what's still planned, from tomorrow on."""
+        start = date.today() + timedelta(days=1)  # today's session is never touched
+        until = date.fromisoformat(s["planned_until"]) if s.get("planned_until") else None
+        names = ", ".join(a["name"] or a["type"] or "activity" for a in unplanned)
+        current = WeekPlan(summary="", workouts=[w for w in sent if until and start <= w.day <= until])
+        if not current.workouts:
+            return f"Saw {names}. Nothing left on the plan to change."
+        days = (until - start).days + 1
+        done = sync.done_before(activities, start, days, date.fromisoformat(unplanned[0]["date"]))
+        block = service.load_block(self.demo)
+        if self.engine == "rules":
+            snap = service.gather(self.ic, date.today(), start, until)
+            plan, errs = sync.rule_revision(current, unplanned, self.profile, start, days, snap.recent_load, done)
+        else:
+            plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, prefix=self._prefix,
+                                              current=current, block=block, unplanned=unplanned, done=done)
+        if errs:
+            raise ValueError("the revised plan broke the safety rules: " + "; ".join(errs[:3]))
+        if plan.workouts == current.workouts:
+            return f"Saw {names}. Your plan stays as it is."
+        self._send(plan, start, until)
+        # keep the week on the Plan page together: the earlier days plus the revised ones
+        first = min(date.fromisoformat(s.get("plan_start") or start.isoformat()), start)
+        week = WeekPlan(summary=plan.summary,
+                        workouts=[w for w in sent if first <= w.day < start] + plan.workouts)
+        service.DATA.mkdir(exist_ok=True)
+        (service.DATA / f"{self._prefix}{first.isoformat()}.json").write_text(week.model_dump_json(indent=2),
+                                                                              encoding="utf-8")
+        s["plan_start"] = first.isoformat()
+        self.plan, self.window = week, (first, max(7, (until - first).days + 1))
+        return f"Saw {names} and updated your plan. {plan.summary}".strip()
+
     def tick(self) -> None:
         """Called every minute by the background thread."""
         s = self._mload()
@@ -181,6 +269,9 @@ class App:
         force = bool(stale) and stale < (datetime.now() - timedelta(minutes=2)).isoformat()
         try:
             self.autoplan(force=force)
+            if not self._synced_at or datetime.now() - self._synced_at >= SYNC_EVERY:
+                self._synced_at = datetime.now()
+                self.sync()
         except Exception:
             traceback.print_exc()
 
@@ -222,6 +313,7 @@ class App:
             s["manage"] = bool(body["manage"])
             if not s["manage"]:
                 s.pop("planned_until", None)
+                s.pop("seen", None)
             self._msave(s)
             if s["manage"]:
                 self.autoplan(force=True)
@@ -233,6 +325,10 @@ class App:
 
     def post_feedback(self, body) -> dict:
         """Revise the week the athlete is looking at. Feedback is about that week only and isn't carried over."""
+        with self.plan_lock:  # not while the background job is changing the calendar
+            return self._apply_feedback(body)
+
+    def _apply_feedback(self, body) -> dict:
         text = str(body.get("text", "")).strip()
         if not text:
             raise ValueError("Write what you'd like to change.")
@@ -261,7 +357,7 @@ class App:
         (service.DATA / f"{self._prefix}{week}.json").write_text(merged.model_dump_json(indent=2), encoding="utf-8")
         note = "Coach Mike revised this week's plan."
         if self.managing:
-            service.take_over(self.ic, plan, new_start, end, self._backup)
+            self._send(plan, new_start, end)
             s = self._mload()
             s["plan_start"] = week
             s["last_run"] = {"at": datetime.now().isoformat(timespec="seconds"), "ok": True,
@@ -274,8 +370,11 @@ class App:
         s = self._mload()
         s["manage"] = False
         s.pop("planned_until", None)
+        s.pop("seen", None)
         self._msave(s)
         n = service.restore_removed(self.ic, self._backup)
+        service.record_sent(WeekPlan(summary="", workouts=[]), date.today() + timedelta(days=1),
+                            date.today() + timedelta(days=365), self.demo)
         self.plan = self.window = None
         return {**self.get_manager({}), "restored": n}
 
@@ -355,7 +454,7 @@ class App:
         sent = None
         if self.managing and not errs:  # managed calendar: no send button, it goes straight on
             end = start + timedelta(days=days - 1)
-            sent = service.take_over(self.ic, plan, start, end, self._backup)
+            sent = self._send(plan, start, end)
             s = self._mload()
             if not s.get("planned_until") or s["planned_until"] < end.isoformat():
                 s["planned_until"] = end.isoformat()

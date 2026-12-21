@@ -9,7 +9,7 @@ from pathlib import Path
 from .coach import METRIC_KEYS, Coach, Snapshot, gather
 from .config import Profile
 from .intervals import TAG, is_ours, summarize_activity
-from .workouts import WeekPlan, to_intervals_event, to_intervals_text
+from .workouts import WeekPlan, Workout, to_intervals_event, to_intervals_text
 
 DATA = Path("data")
 
@@ -106,14 +106,14 @@ def metrics(profile: Profile, snap_numbers: dict) -> dict:
 
 
 def make_plan(profile: Profile, ic, start: date, days: int, coach=None, feedback: list[str] | None = None,
-              prefix: str = "plan-", current: WeekPlan | None = None, block=None) -> tuple[WeekPlan, list[str], Path]:
+              prefix: str = "plan-", current: WeekPlan | None = None, block=None, **revision) -> tuple[WeekPlan, list[str], Path]:
     today = date.today()
     end = start + timedelta(days=days - 1)
     snap: Snapshot = gather(ic, today, start, end)
     if block is not None:
         bw = block.week_of(start)
         snap.block_week = bw.model_dump() if bw else None
-    plan, errs = (coach or Coach(profile)).plan(snap, start, days, feedback=feedback, current=current)
+    plan, errs = (coach or Coach(profile)).plan(snap, start, days, feedback=feedback, current=current, **revision)
     DATA.mkdir(exist_ok=True)
     out = DATA / f"{prefix}{start.isoformat()}.json"
     out.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
@@ -163,6 +163,23 @@ def backup_file(demo: bool = False) -> Path:
 
 def feedback_file(demo: bool = False) -> Path:
     return DATA / ("demo-feedback.json" if demo else "feedback.json")
+def sent_file(demo: bool = False) -> Path:
+    """The sessions Coach Mike has put on the calendar, with their full structure."""
+    return DATA / ("demo-sent.json" if demo else "sent.json")
+
+
+def load_sent(demo: bool = False) -> list[Workout]:
+    return [Workout.model_validate(w) for w in _read(sent_file(demo))]
+
+
+def record_sent(plan: WeekPlan, start: date, end: date, demo: bool = False) -> None:
+    """Remember what's now on the calendar between start and end (two weeks of history is kept)."""
+    oldest = (date.today() - timedelta(days=14)).isoformat()
+    keep = [w for w in load_sent(demo) if w.date >= oldest and not start <= w.day <= end]
+    keep += plan.workouts
+    _write(sent_file(demo), [w.model_dump() for w in sorted(keep, key=lambda w: w.date)])
+
+
 # Fields copied back when restoring a removed workout.
 RESTORE_FIELDS = ("category", "start_date_local", "type", "name", "description", "moving_time", "icu_training_load", "target")
 

@@ -17,7 +17,7 @@ import anthropic
 from . import prompts
 from .config import Profile
 from .intervals import IntervalsClient, athlete_metrics, is_ours, summarize_activity
-from .rules import check_plan, load_cap, recent_weekly_load
+from .rules import Done, check_plan, load_cap, recent_weekly_load
 from .workouts import WeekPlan
 
 # Models that accept the server-side refusal fallback.
@@ -199,7 +199,8 @@ class Coach:
 
     # --- weekly plan -------------------------------------------------------
     def plan(self, snap: Snapshot, start: date, days: int, feedback: list[str] | None = None,
-             current: WeekPlan | None = None) -> tuple[WeekPlan, list[str]]:
+             current: WeekPlan | None = None, unplanned: list[dict] | None = None,
+             done: Done | None = None) -> tuple[WeekPlan, list[str]]:
         snap = self._with_overrides(snap)
         end = start + timedelta(days=days - 1)
         window = {
@@ -207,10 +208,22 @@ class Coach:
             "plan_to": f"{end.isoformat()} ({end.strftime('%A')})",
             "load_cap_for_window": round(load_cap(snap.recent_load) * days / 7),
         }
+        if done:
+            window["load_cap_for_window"] = round(max(load_cap(snap.recent_load) * done.span / 7 - done.load, 0))
+            window["already_done_recently"] = {"load": round(done.load), "minutes": round(done.minutes),
+                                                "hard_days": sorted(d.isoformat() for d in done.hard_days)}
         if snap.block_week:
             window["block_week"] = snap.block_week
         user = "Training data (JSON):\n" + json.dumps({**snap.as_dict(), **window}, ensure_ascii=False)
-        if current is not None:
+        if current is not None and unplanned:
+            user += ("\n\nThis is what is still planned for these days:\n" + current.model_dump_json()
+                     + "\n\nThe athlete did this training that wasn't planned:\n"
+                     + json.dumps(unplanned, ensure_ascii=False)
+                     + "\n\nJudge how each activity affects the training. Find the planned session closest to it: "
+                     "if the activity covered that session, drop it; otherwise count the activity as extra load. "
+                     "Ease what follows only as far as fatigue requires, and keep the other sessions as they are. "
+                     "In the summary, tell the athlete briefly what you saw and what you changed.")
+        elif current is not None:
             user += ("\n\nThis is the plan the athlete is looking at for these days:\n" + current.model_dump_json()
                      + "\n\nRevise this plan according to the athlete's feedback below. Change only what the feedback "
                      "is about (and whatever must change with it to stay safe and balanced); keep the other sessions "
@@ -218,12 +231,12 @@ class Coach:
         if feedback:
             user += "\n\nThe athlete's feedback on this plan (oldest first, the last one is new):\n- " + "\n- ".join(feedback)
         plan = self._parse_plan(user)
-        errs = check_plan(plan, self.p, start, days, snap.recent_load)
+        errs = check_plan(plan, self.p, start, days, snap.recent_load, done)
         if errs:  # one repair round with the exact problems
             fix = user + "\n\nYour previous plan was rejected by the safety checks:\n- " + "\n- ".join(errs)
             fix += "\n\nPrevious plan:\n" + plan.model_dump_json() + "\n\nReturn a corrected plan."
             plan = self._parse_plan(fix)
-            errs = check_plan(plan, self.p, start, days, snap.recent_load)
+            errs = check_plan(plan, self.p, start, days, snap.recent_load, done)
         return plan, errs
 
     def _parse_plan(self, user: str) -> WeekPlan:

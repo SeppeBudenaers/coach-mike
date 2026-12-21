@@ -8,12 +8,12 @@ Everything personal (goals, availability, weight) lives in a profile file on you
 
 The pitch page is in [docs/index.html](docs/index.html).
 
-## Status: phase 1
+## Status: phase 2
 
 | Phase | What | Status |
 |---|---|---|
 | 1 | Intervals.icu link, goals, weekly plan to your calendar, daily message, local web app | **done** |
-| 2 | Sync loop, unplanned activity detection, re-planning, Discord bot | next |
+| 2 | Sync loop, unplanned activity detection, re-planning, Discord bot | sync and re-planning **done**, Discord next |
 | 3 | Zwift events and racing score, race swaps | |
 | 4 | Event finder with drive radius, XP, quests, dashboard | |
 | 5 | Run and swim plans in depth, brick sessions, triathlon periodisation | |
@@ -51,6 +51,8 @@ Turn this on under **Settings → Coach** and Coach Mike runs your calendar whil
 - it keeps the coming week planned and puts every session straight on your Intervals.icu calendar (no send button)
 - it removes other planned workouts from tomorrow on, after saving a copy; notes, races and finished activities stay
 - it re-plans a couple of minutes after you change your goals, training time or numbers
+- every 15 minutes it looks for training that wasn't planned (a race, an extra ride). It drops the planned session
+  the activity covered, or counts it as extra load, and updates the days from tomorrow on
 - on the **Plan** page you can tell it what you don't like about the week ("Thursday is too hard"); it revises that week's plan and keeps the rest (feedback isn't carried over to later weeks)
 - **Turn off and bring back my own workouts** removes Coach Mike's future sessions and restores everything it removed
 
