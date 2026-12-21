@@ -164,7 +164,7 @@ class App:
                                  "msg": f"Couldn't update your plan: {e}"}
                 self._msave(s)
                 raise
-            s.update(planned_until=end.isoformat(), stale=None, last_run={
+            s.update(planned_until=end.isoformat(), plan_start=start.isoformat(), stale=None, last_run={
                 "at": datetime.now().isoformat(timespec="seconds"), "ok": True,
                 "msg": f"Planned {start:%a %d %b} to {end:%a %d %b}: {res['pushed']} sessions"
                        + (f", removed {res['removed_own']} of your own" if res["removed_own"] else "") + "."})
@@ -192,7 +192,9 @@ class App:
         if self.plan and self.window:
             out["plan"] = self._view(self.plan, [], *self.window)
         else:
-            latest = sorted(service.DATA.glob(f"{self._prefix}*.json"), reverse=True)
+            # the plan Coach Mike last put on the calendar (not just any saved plan)
+            f = service.DATA / f"{self._prefix}{s.get('plan_start', '')}.json"
+            latest = [f] if s.get("plan_start") and f.is_file() else []
             if latest and out["manage"]:
                 try:
                     p = WeekPlan.model_validate_json(latest[0].read_text(encoding="utf-8"))
