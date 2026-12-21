@@ -158,4 +158,9 @@ td input[type=number]{width:96px}
 .tip i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
 .tip .r{display:flex;justify-content:space-between;gap:14px}
 details table{margin-top:8px}
-table.stack td,table.stack th{white-space:nowrap}
+table.stack td,table.stack th{white-space:nowrap}.blk{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;align-items:end;height:150px;margin-top:10px}
+.blk .wk{display:flex;flex-direction:column;justify-content:flex-end;height:100%;border-radius:8px;padding:0 2px;cursor:default}
+.blk .wk i{display:block;border-radius:4px 4px 0 0;min-height:4px}
+.blk .wk.now{background:light-dark(#dbe8f5,#1b3552)}
+.blklab{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;font-size:12px;color:var(--ink2);text-align:center;margin-top:4px}
+.blklab b{display:block;color:var(--ink);font-size:12px}

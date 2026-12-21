@@ -285,7 +285,7 @@ async function putProfile(next) {
 async function saveProfile(next, msg) {  // used by goals: re-renders everything
   await putProfile(next);
   toast(msg);
-  renderGoals(); renderProfileForms();
+  renderGoals(); renderProfileForms(); renderBlock();
   await loadStatus();
 }
 async function saveSettings(body, msg) {
@@ -396,6 +396,7 @@ async function load() {
   } catch (e) { toast(e.message, true); }
   await loadStatus();
   await loadManager();
+  await loadBlock();
 }
 
 /* ---------- events ---------- */
@@ -530,6 +531,57 @@ $("loadMode").addEventListener("click", e => {
 let redrawTimer;
 const chartResize = new ResizeObserver(() => { clearTimeout(redrawTimer); redrawTimer = setTimeout(drawTraining, 100); });
 chartResize.observe($("fitChart"));
+
+/* ---------- training block ---------- */
+const PHASES = {base: ["Base", "var(--s1)"], build: ["Build", "var(--s2)"], peak: ["Peak", "var(--s3)"],
+  recovery: ["Recovery", "var(--axis)"], taper: ["Taper", "var(--axis)"], race: ["Race", "var(--s4)"]};
+let BLOCK = null;
+async function loadBlock() {
+  try { BLOCK = await api("GET", "/api/block"); renderBlock(); } catch (e) { /* not connected yet */ }
+}
+function renderBlock() {
+  if (!BLOCK || !P) return;
+  const sel = $("bGoal"), prev = sel.value;
+  sel.innerHTML = P.goals.map(g => `<option value="${esc(g.id)}">${esc(g.title)}${g.date ? " (" + esc(g.date) + ")" : ""}</option>`).join("");
+  if (prev) sel.value = prev;
+  if (!$("bStart").value) $("bStart").value = BLOCK.next_monday;
+  const b = BLOCK.block;
+  $("bClear").hidden = !b;
+  $("bMake").textContent = b ? "Make a new block" : "Make a block";
+  if (!b) {
+    $("blockLegend").innerHTML = "";
+    $("blockBody").innerHTML = `<p class="mute" style="margin:6px 0 0">Plan the next 8–12 weeks towards one goal: base, build and recovery weeks with a target load for each. Your weekly plans then follow it.${BLOCK.engine === "rules" ? " (With the Rules engine the block follows a fixed 3-up, 1-down pattern.)" : ""}</p>`;
+    return;
+  }
+  const g = P.goals.find(x => x.id === b.goal_id);
+  const max = Math.max(...b.weeks.map(w => w.target_load), 1);
+  const used = [...new Set(b.weeks.map(w => w.phase))];
+  $("blockLegend").innerHTML = used.map(ph => `<span style="--c:${PHASES[ph][1]}">${esc(PHASES[ph][0])}</span>`).join("");
+  $("blockBody").innerHTML = `<p style="margin:6px 0 0"><b>${esc(g ? g.title : b.goal_id)}</b> · ${esc(b.weeks.length)} weeks from ${esc(fmtDay(b.weeks[0].week_start))}</p>
+    <p class="small mute">${esc(b.summary)}</p>
+    <div class="blk" role="img" aria-label="Target load per week of the block">${b.weeks.map((w, i) => `<div class="wk${w.week_start === BLOCK.current_week ? " now" : ""}" data-i="${i}">
+      <i style="height:${Math.max(3, w.target_load / max * 100)}%;background:${PHASES[w.phase][1]}"></i></div>`).join("")}</div>
+    <div class="blklab">${b.weeks.map((w, i) => `<span><b>${w.week_start === BLOCK.current_week ? "Now" : "W" + (i + 1)}</b>${esc(CoachCharts.fmtDate(w.week_start))}</span>`).join("")}</div>
+    <details style="margin-top:10px"><summary>Week by week</summary><div class="scroll"><table><thead><tr><th>Week</th><th>Phase</th><th>Target load</th><th>Focus</th><th>Key sessions</th></tr></thead><tbody>
+    ${b.weeks.map((w, i) => `<tr><td>${i + 1}: ${esc(fmtDay(w.week_start))}</td><td>${esc(PHASES[w.phase][0])}</td><td>${esc(w.target_load)}</td><td>${esc(w.focus)}</td><td>${esc(w.key_sessions.join(", "))}</td></tr>`).join("")}</tbody></table></div></details>`;
+  document.querySelectorAll("#blockBody .wk").forEach(el => {
+    const w = b.weeks[+el.dataset.i];
+    el.addEventListener("pointermove", e => CoachCharts.showTip(e, `<b>Week ${+el.dataset.i + 1} · ${esc(fmtDay(w.week_start))}</b>
+      <div class="r"><span><i style="background:${PHASES[w.phase][1]}"></i>${esc(PHASES[w.phase][0])}</span><span>load ${esc(w.target_load)}</span></div>
+      <div style="max-width:260px;margin-top:4px">${esc(w.focus)}</div><div class="small" style="margin-top:4px">${esc(w.key_sessions.join(" · "))}</div>`));
+    el.addEventListener("pointerleave", CoachCharts.hideTip);
+  });
+}
+$("bMake").addEventListener("click", e => busy(e.currentTarget, BLOCK?.engine === "rules" ? "Planning…" : "Planning the block… up to two minutes", async () => {
+  BLOCK = await api("POST", "/api/block", {goal_id: $("bGoal").value, weeks: +$("bWeeks").value, start: $("bStart").value});
+  renderBlock();
+  toast(MGR?.manage ? "Block saved. Coach Mike will re-plan the coming week to follow it." : "Block saved. New weekly plans follow it.");
+}));
+$("bClear").addEventListener("click", e => {
+  const b = e.currentTarget;
+  if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Really remove?"; return; }
+  busy(b, "Removing…", async () => { BLOCK = await api("POST", "/api/block", {clear: true}); b.dataset.confirm = ""; b.textContent = "Remove block"; renderBlock(); });
+});
 
 route();
 load();

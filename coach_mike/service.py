@@ -106,10 +106,13 @@ def metrics(profile: Profile, snap_numbers: dict) -> dict:
 
 
 def make_plan(profile: Profile, ic, start: date, days: int, coach=None, feedback: list[str] | None = None,
-              prefix: str = "plan-", current: WeekPlan | None = None) -> tuple[WeekPlan, list[str], Path]:
+              prefix: str = "plan-", current: WeekPlan | None = None, block=None) -> tuple[WeekPlan, list[str], Path]:
     today = date.today()
     end = start + timedelta(days=days - 1)
     snap: Snapshot = gather(ic, today, start, end)
+    if block is not None:
+        bw = block.week_of(start)
+        snap.block_week = bw.model_dump() if bw else None
     plan, errs = (coach or Coach(profile)).plan(snap, start, days, feedback=feedback, current=current)
     DATA.mkdir(exist_ok=True)
     out = DATA / f"{prefix}{start.isoformat()}.json"
@@ -129,6 +132,28 @@ def push(ic, plan: WeekPlan, window: tuple[date, date] | None = None) -> tuple[i
     if events:
         ic.create_events(events)
     return len(events), removed
+
+
+def block_file(demo: bool = False) -> Path:
+    return DATA / ("demo-block.json" if demo else "block.json")
+
+
+def load_block(demo: bool = False):
+    from .blocks import TrainingBlock
+
+    f = block_file(demo)
+    try:
+        return TrainingBlock.model_validate_json(f.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def make_block(profile: Profile, ic, coach, goal_id: str, start: date, n_weeks: int, demo: bool = False):
+    snap = gather(ic, date.today(), start, start + timedelta(days=6))
+    block, errs = coach.block(snap, goal_id, start, n_weeks)
+    if not errs:
+        _write(block_file(demo), json.loads(block.model_dump_json()))
+    return block, errs
 
 
 def backup_file(demo: bool = False) -> Path:

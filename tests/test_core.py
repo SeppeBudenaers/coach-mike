@@ -297,6 +297,39 @@ def test_feedback_revises_the_shown_week_only(monkeypatch, tmp_path):
     assert service.feedback_list(service.feedback_file(True), week=(start + timedelta(days=7)).isoformat()) == []
 
 
+def test_training_block_rules_and_weekly_plans_follow_it(monkeypatch, tmp_path, profile):
+    from coach_mike import service
+    from coach_mike import settings as st
+    from coach_mike.blocks import BlockWeek, TrainingBlock, check_block, rule_block
+    from coach_mike.web import App
+
+    mon = date(2027, 1, 4)
+    b = rule_block(profile, "10k", mon, 10, recent_load=200)
+    assert len(b.weeks) == 10 and check_block(b, profile, mon, 10, 200) == []
+    assert [w.phase for w in b.weeks][3] == "recovery"
+    assert b.weeks[-1].phase == "taper"  # the 10K goal has a date: taper into it
+
+    bad = TrainingBlock(goal_id="10k", summary="", weeks=[
+        BlockWeek(week_start=(mon + timedelta(weeks=i)).isoformat(), phase="build", target_load=200 + 40 * i, focus="", key_sessions=[])
+        for i in range(5)])
+    errs = " | ".join(check_block(bad, profile, mon, 5, 200))
+    assert "more than 10% above" in errs and "without a recovery week" in errs
+
+    monkeypatch.setattr(service, "DATA", tmp_path)
+    monkeypatch.setattr(st, "SETTINGS", tmp_path / "settings.json")
+    app = App(str(EXAMPLE), demo=True)
+    r = app.post_block({"goal_id": "cat-up", "weeks": 8})
+    assert r["block"]["goal_id"] == "cat-up" and len(r["block"]["weeks"]) == 8
+    assert (tmp_path / "demo-block.json").exists() and not (tmp_path / "block.json").exists()
+    start = date.fromisoformat(r["block"]["weeks"][0]["week_start"])
+    target = r["block"]["weeks"][0]["target_load"]
+    p = app.post_plan({"start": start.isoformat(), "days": 7})
+    assert p["errors"] == [] and p["total_load"] <= target * 1.1  # the week follows the block's target
+    with pytest.raises(ValueError):
+        app.post_block({"goal_id": "nope", "weeks": 8})
+    assert app.post_block({"clear": True})["block"] is None
+
+
 def test_schema_file_is_up_to_date():
     import json
 

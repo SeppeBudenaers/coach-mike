@@ -41,6 +41,7 @@ class Snapshot:
     calendar: list[dict] = field(default_factory=list)
     recent_load: float = 0
     numbers: dict = field(default_factory=dict)  # FTP, thresholds, weight... (Intervals.icu, then your overrides)
+    block_week: dict | None = None  # this week in the training block, if there is one
 
     def as_dict(self) -> dict:
         return {
@@ -206,6 +207,8 @@ class Coach:
             "plan_to": f"{end.isoformat()} ({end.strftime('%A')})",
             "load_cap_for_window": round(load_cap(snap.recent_load) * days / 7),
         }
+        if snap.block_week:
+            window["block_week"] = snap.block_week
         user = "Training data (JSON):\n" + json.dumps({**snap.as_dict(), **window}, ensure_ascii=False)
         if current is not None:
             user += ("\n\nThis is the plan the athlete is looking at for these days:\n" + current.model_dump_json()
@@ -225,6 +228,23 @@ class Coach:
 
     def _parse_plan(self, user: str) -> WeekPlan:
         return self._ask(self.p.models.plan, prompts.PLAN_TASK, user, output_format=WeekPlan)
+
+    # --- training block ---------------------------------------------------
+    def block(self, snap: Snapshot, goal_id: str, start: date, n_weeks: int):
+        from .blocks import TrainingBlock, check_block
+
+        snap = self._with_overrides(snap)
+        info = {**snap.as_dict(), "block_goal_id": goal_id, "weeks": n_weeks,
+                "week_starts": [(start + timedelta(weeks=i)).isoformat() for i in range(n_weeks)]}
+        user = "Training data (JSON):\n" + json.dumps(info, ensure_ascii=False)
+        block = self._ask(self.p.models.plan, prompts.BLOCK_TASK, user, output_format=TrainingBlock)
+        errs = check_block(block, self.p, start, n_weeks, snap.recent_load)
+        if errs:
+            fix = user + "\n\nYour previous block was rejected by the safety checks:\n- " + "\n- ".join(errs)
+            fix += "\n\nPrevious block:\n" + block.model_dump_json() + "\n\nReturn a corrected block."
+            block = self._ask(self.p.models.plan, prompts.BLOCK_TASK, fix, output_format=TrainingBlock)
+            errs = check_block(block, self.p, start, n_weeks, snap.recent_load)
+        return block, errs
 
     # --- daily message ----------------------------------------------------
     def today(self, snap: Snapshot) -> str:

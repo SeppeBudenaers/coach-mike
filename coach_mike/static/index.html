@@ -52,6 +52,17 @@
   <div class="wrap">
     <h1>Plan</h1>
     <p class="mute">Coach Mike plans around your goals, your training time and how tired you are. Every plan is checked against safety rules.</p>
+    <div class="vcard" id="blockCard" style="margin-top:0;margin-bottom:16px">
+      <div class="row" style="justify-content:space-between"><h3>Training block</h3><div class="legend" id="blockLegend"></div></div>
+      <div id="blockBody"></div>
+      <div class="controls" style="margin:14px 0 0">
+        <label class="field" for="bGoal">Towards<select id="bGoal"></select></label>
+        <label class="field" for="bWeeks">Weeks<select id="bWeeks"><option>8</option><option selected>10</option><option>12</option></select></label>
+        <label class="field" for="bStart">Starting<input type="date" id="bStart"></label>
+        <button class="btn" id="bMake">Make a block</button>
+        <button class="btn quiet" id="bClear" hidden>Remove block</button>
+      </div>
+    </div>
     <div class="card" id="mgr"></div>
     <div id="manual">
       <div class="controls">

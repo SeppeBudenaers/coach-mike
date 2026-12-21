@@ -184,5 +184,5 @@ window.CoachCharts = (() => {
   }
 
   function reset() { cursors.length = 0; hoverIdx = null; }
-  return {fitness, form, load, reset, SPORTS, sportColor, sportName, hm, fmtDate};
+  return {fitness, form, load, reset, showTip, hideTip, SPORTS, sportColor, sportName, hm, fmtDate};
 })();

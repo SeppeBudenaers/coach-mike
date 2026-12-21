@@ -163,13 +163,21 @@ class DemoCoach:
                     _GOAL_IDS.setdefault(sport, []).append(g.id)
 
     def plan(self, snap, start: date, days: int, feedback: list[str] | None = None, current=None) -> tuple[WeekPlan, list[str]]:
-        # Shorten sessions step by step until the plan fits the safe load ramp.
-        for factor in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5):
+        # Shorten sessions step by step until the plan fits the safe load ramp (and the block week's target).
+        target = (snap.block_week or {}).get("target_load")
+        for factor in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4):
             plan = self._build(start, days, factor)
             errs = check_plan(plan, self.p, start, days, snap.recent_load)
-            if not errs:
+            over = target and sum(w.load for w in plan.workouts) * 7 / days > target * 1.1
+            if not errs and not over:
                 break
         return plan, errs
+
+    def block(self, snap, goal_id: str, start: date, n_weeks: int):
+        from .blocks import check_block, rule_block
+
+        b = rule_block(self.p, goal_id, start, n_weeks, snap.recent_load)
+        return b, check_block(b, self.p, start, n_weeks, snap.recent_load)
 
     def _build(self, start: date, days: int, factor: float) -> WeekPlan:
         av = self.p.availability

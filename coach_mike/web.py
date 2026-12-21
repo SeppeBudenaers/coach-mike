@@ -155,7 +155,7 @@ class App:
             days = 7 if not (force and until and until > start) else min(14, max(7, (until - start).days + 1))
             end = start + timedelta(days=days - 1)
             try:  # a new plan starts fresh: feedback belongs to the week it was given on
-                plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, prefix=self._prefix)
+                plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, prefix=self._prefix, block=service.load_block(self.demo))
                 if errs:
                     raise ValueError("the plan broke the safety rules: " + "; ".join(errs[:3]))
                 res = service.take_over(self.ic, plan, start, end, self._backup)
@@ -253,7 +253,7 @@ class App:
         fb = [f["text"] for f in service.feedback_list(self._fb, week=week)]
         new_days = (end - new_start).days + 1
         plan, errs, _ = service.make_plan(self.profile, self.ic, new_start, new_days, coach=self.coach,
-                                          feedback=fb, prefix=self._prefix, current=keep)
+                                          feedback=fb, prefix=self._prefix, current=keep, block=service.load_block(self.demo))
         if errs:
             raise ValueError("The revised plan broke the safety rules, so nothing changed: " + "; ".join(errs[:3]))
         # keep the week together: earlier days of the shown plan plus the revised days
@@ -307,6 +307,34 @@ class App:
             days = 90
         return service.history(self.ic, days)
 
+    def get_block(self, _body) -> dict:
+        b = service.load_block(self.demo)
+        today = date.today()
+        cur = b.week_of(today) if b else None
+        return {"block": json.loads(b.model_dump_json()) if b else None, "current_week": cur.week_start if cur else None,
+                "next_monday": service.next_monday(today).isoformat(), "engine": self.engine}
+
+    def post_block(self, body) -> dict:
+        if body.get("clear"):
+            service.block_file(self.demo).unlink(missing_ok=True)
+            return self.get_block({})
+        goal_id = str(body.get("goal_id") or "")
+        weeks = int(body.get("weeks") or 10)
+        if not 4 <= weeks <= 16:
+            raise ValueError("A block is 4 to 16 weeks.")
+        if goal_id not in {g.id for g in self.profile.goals}:
+            raise ValueError("Pick one of your goals.")
+        start = date.fromisoformat(body.get("start") or service.next_monday(date.today()).isoformat())
+        start -= timedelta(days=start.weekday())  # blocks start on a Monday
+        block, errs = service.make_block(self.profile, self.ic, self.coach, goal_id, start, weeks, self.demo)
+        if errs:
+            raise ValueError("The block broke the safety rules, so it wasn't saved: " + "; ".join(errs[:3]))
+        if self.managing:  # re-plan the coming week to follow the new block
+            s = self._mload()
+            s["stale"] = (datetime.now() - timedelta(minutes=5)).isoformat(timespec="seconds")
+            self._msave(s)
+        return self.get_block({})
+
     def get_profile(self, _body) -> dict:
         return {"profile": self.profile.model_dump(), "can_save": self.can_save_profile()}
 
@@ -322,7 +350,7 @@ class App:
             raise ValueError("Can't plan in the past.")
         if not 1 <= days <= 14:
             raise ValueError("Plan between 1 and 14 days.")
-        plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, prefix=self._prefix)
+        plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, prefix=self._prefix, block=service.load_block(self.demo))
         self.plan, self.window = plan, (start, days)
         sent = None
         if self.managing and not errs:  # managed calendar: no send button, it goes straight on
@@ -466,6 +494,8 @@ ROUTES = {
     ("GET", "/api/status"): App.get_status,
     ("GET", "/api/profile"): App.get_profile,
     ("GET", "/api/history"): App.get_history,
+    ("GET", "/api/block"): App.get_block,
+    ("POST", "/api/block"): App.post_block,
     ("PUT", "/api/profile"): App.put_profile,
     ("POST", "/api/plan"): App.post_plan,
     ("POST", "/api/push"): App.post_push,
