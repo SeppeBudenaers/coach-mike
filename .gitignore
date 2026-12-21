@@ -1,7 +1,8 @@
 # Secrets and personal data: never commit these
 .env
 profiles/*
-!profiles/example.yaml
+!profiles/example.json
+!profiles/profile.schema.json
 data/
 
 # Python

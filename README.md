@@ -29,8 +29,11 @@ python -m venv .venv
 .\.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 copy .env.example .env             # then fill in the two keys
-copy profiles\example.yaml profiles\me.yaml   # then make it yours
+copy profiles\example.json profiles\me.json   # then make it yours
 ```
+
+Your profile is a JSON file. In VS Code, every field gets autocomplete and a short explanation, thanks to
+[profiles/profile.schema.json](profiles/profile.schema.json) (generated from `coach_mike/config.py`).
 
 - **Intervals.icu API key:** Intervals.icu > Settings > Developer Settings.
 - **Claude:** run `ant auth login` to sign in with your Claude Console account, or put an API key in `.env`.

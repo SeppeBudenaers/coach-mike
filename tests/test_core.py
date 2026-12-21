@@ -5,12 +5,12 @@ from types import SimpleNamespace
 import pytest
 
 from coach_mike.coach import Coach, gather
-from coach_mike.config import load_profile
+from coach_mike.config import SCHEMA_PATH, load_profile, schema
 from coach_mike.intervals import TAG, IntervalsClient
 from coach_mike.rules import check_plan
 from coach_mike.workouts import Block, Step, WeekPlan, Workout, fmt_duration, to_intervals_event, to_intervals_text
 
-EXAMPLE = Path(__file__).parent.parent / "profiles" / "example.yaml"
+EXAMPLE = Path(__file__).parent.parent / "profiles" / "example.json"
 MON = date(2027, 1, 4)  # a Monday
 
 
@@ -131,3 +131,11 @@ def test_end_to_end_plan_with_fake_claude(profile):
     assert errs == [] and plan.summary == "v2"
     assert len(calls) == 2 and "rejected by the safety checks" in calls[1]["messages"][0]["content"]
     assert calls[0]["fallbacks"] == "default" and calls[0]["model"] == "claude-opus-5-5"
+
+
+def test_schema_file_is_up_to_date():
+    import json
+
+    assert json.loads(SCHEMA_PATH.read_text(encoding="utf-8")) == schema(), (
+        "profiles/profile.schema.json is stale: run  python -c \"from coach_mike.config import write_schema; write_schema()\""
+    )

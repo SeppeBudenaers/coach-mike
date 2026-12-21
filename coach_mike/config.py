@@ -1,48 +1,45 @@
-"""Athlete profile: everything personal lives in a YAML file, not in the code."""
+"""Athlete profile: everything personal lives in a JSON file, not in the code.
+
+profiles/profile.schema.json is generated from these models (see write_schema), so editors
+like VS Code can autocomplete and explain every field while you edit your profile.
+"""
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Literal
 
-import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Sport = Literal["ride", "run", "swim", "strength"]
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
-GoalType = Literal[
-    "race_category",  # e.g. Zwift category D -> B
-    "body_weight",  # current_kg -> target_kg
-    "event_time",  # an event with a target time or pace
-    "finish_event",  # just finish an event (sportive, triathlon...)
-    "distance",  # e.g. swim 1900 m non-stop
-    "progression",  # a ladder of steps, e.g. sprint -> olympic -> 70.3
-    "free",  # anything else, described in text
-]
+GoalType = Literal["race_category", "body_weight", "event_time", "finish_event", "distance", "progression", "free"]
 
 MAX_WEIGHT_LOSS_KG_PER_WEEK = 0.5
 MIN_BMI = 18.5
+SCHEMA_PATH = Path(__file__).parent.parent / "profiles" / "profile.schema.json"
 
 
 class Athlete(BaseModel):
-    name: str
-    language: str = "en"
-    height_cm: float | None = None
-    birth_year: int | None = None
-    notes: str = ""  # injuries, preferences, anything the coach should know
+    name: str = Field(description="What the coach calls you")
+    language: str = Field(default="en", description="Language the coach writes in: en, nl, fr, ...")
+    height_cm: float | None = Field(default=None, description="Optional; used for the weight-goal safety check")
+    birth_year: int | None = Field(default=None, description="Optional")
+    notes: str = Field(default="", description="Injuries, preferences, equipment: anything the coach should know")
 
 
 class Day(BaseModel):
-    minutes: int = 0  # 0 = rest day
-    indoor_only: bool = False
-    note: str = ""
+    minutes: int = Field(default=0, description="Minutes you can train this day; 0 = rest day")
+    indoor_only: bool = Field(default=False, description="True if you can only train indoors (Zwift) this day")
+    note: str = Field(default="", description="E.g. 'pool open 19:00-21:00'")
 
 
 class Availability(BaseModel):
-    weekly_hours_max: float = 6
-    days: dict[str, Day] = Field(default_factory=dict)
+    weekly_hours_max: float = Field(default=6, description="Most hours you want to train in a week")
+    days: dict[str, Day] = Field(default_factory=dict, description="Keys mon, tue, wed, thu, fri, sat, sun")
 
     @field_validator("days")
     @classmethod
@@ -57,34 +54,36 @@ class Availability(BaseModel):
 
 
 class Goal(BaseModel):
-    """A goal. Fields beyond the common ones are allowed and passed to the coach as-is."""
+    """A goal. Extra fields are allowed and passed to the coach as-is."""
 
     model_config = ConfigDict(extra="allow")
 
-    id: str
-    type: GoalType
-    title: str
-    sport: str | None = None
-    priority: Literal["A", "B", "C"] = "B"
-    date: str | None = None  # target date or year, free form
-    # body_weight
-    current_kg: float | None = None
-    target_kg: float | None = None
+    id: str = Field(description="Short unique id, e.g. '10k'")
+    type: GoalType = Field(
+        description="race_category (e.g. Zwift D to B), body_weight, event_time (target time or pace), "
+        "finish_event, distance (e.g. swim 1900 m), progression (steps like sprint > olympic > 70.3), free (anything else)"
+    )
+    title: str = Field(description="The goal in your own words")
+    sport: str | None = Field(default=None, description="ride, run, swim, triathlon, ...")
+    priority: Literal["A", "B", "C"] = Field(default="B", description="A = most important")
+    date: str | None = Field(default=None, description="Target date, month or season, free form")
+    current_kg: float | None = Field(default=None, description="body_weight goals: weight now")
+    target_kg: float | None = Field(default=None, description="body_weight goals: target weight")
 
 
 class Models(BaseModel):
-    plan: str = "claude-opus-5-5"
-    daily: str = "claude-opus-5-5"
+    plan: str = Field(default="claude-opus-5-5", description="Claude model for the weekly plan")
+    daily: str = Field(default="claude-opus-5-5", description="Claude model for the daily message")
 
 
 class Intervals(BaseModel):
-    athlete_id: str = "0"  # "0" = the athlete that owns the API key
-    api_key_env: str = "INTERVALS_API_KEY"
+    athlete_id: str = Field(default="0", description="'0' = the athlete that owns the API key")
+    api_key_env: str = Field(default="INTERVALS_API_KEY", description="Name of the .env variable holding the key")
 
 
 class Profile(BaseModel):
     athlete: Athlete
-    sports: list[Sport] = ["ride"]
+    sports: list[Sport] = Field(default=["ride"], description="Sports the coach may plan")
     availability: Availability = Field(default_factory=Availability)
     goals: list[Goal] = Field(default_factory=list)
     intervals: Intervals = Field(default_factory=Intervals)
@@ -101,15 +100,14 @@ class Profile(BaseModel):
         """Things that are allowed but that the coach will not push you towards."""
         out = []
         for g in self.goals:
-            if g.type != "body_weight" or g.target_kg is None:
+            if g.type != "body_weight" or g.target_kg is None or not self.athlete.height_cm:
                 continue
-            if self.athlete.height_cm:
-                bmi = g.target_kg / (self.athlete.height_cm / 100) ** 2
-                if bmi < MIN_BMI:
-                    out.append(
-                        f"Goal '{g.id}': target weight gives a BMI of {bmi:.1f}, below {MIN_BMI}. "
-                        "Coach Mike won't plan towards it; talk to a doctor or dietitian."
-                    )
+            bmi = g.target_kg / (self.athlete.height_cm / 100) ** 2
+            if bmi < MIN_BMI:
+                out.append(
+                    f"Goal '{g.id}': target weight gives a BMI of {bmi:.1f}, below {MIN_BMI}. "
+                    "Coach Mike won't plan towards it; talk to a doctor or dietitian."
+                )
         return out
 
     def api_key(self) -> str:
@@ -122,15 +120,28 @@ class Profile(BaseModel):
         return key
 
 
+def schema() -> dict:
+    s = Profile.model_json_schema()
+    s["properties"] = {"$schema": {"type": "string"}, **s["properties"]}
+    return s
+
+
+def write_schema(path: Path = SCHEMA_PATH) -> None:
+    path.write_text(json.dumps(schema(), indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
 def default_profile_path() -> Path:
-    return Path(os.environ.get("COACH_MIKE_PROFILE", "profiles/me.yaml"))
+    return Path(os.environ.get("COACH_MIKE_PROFILE", "profiles/me.json"))
 
 
 def load_profile(path: str | Path | None = None) -> Profile:
     p = Path(path) if path else default_profile_path()
     if not p.exists():
         raise SystemExit(
-            f"Profile {p} not found. Copy profiles/example.yaml to profiles/me.yaml and fill it in."
+            f"Profile {p} not found. Copy profiles/example.json to profiles/me.json and fill it in."
         )
-    with p.open(encoding="utf-8") as f:
-        return Profile.model_validate(yaml.safe_load(f))
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"{p} is not valid JSON: line {e.lineno}, column {e.colno}: {e.msg}") from None
+    return Profile.model_validate(data)

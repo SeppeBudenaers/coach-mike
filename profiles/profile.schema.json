@@ -1,0 +1,282 @@
+{
+  "$defs": {
+    "Athlete": {
+      "properties": {
+        "name": {
+          "description": "What the coach calls you",
+          "title": "Name",
+          "type": "string"
+        },
+        "language": {
+          "default": "en",
+          "description": "Language the coach writes in: en, nl, fr, ...",
+          "title": "Language",
+          "type": "string"
+        },
+        "height_cm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional; used for the weight-goal safety check",
+          "title": "Height Cm"
+        },
+        "birth_year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional",
+          "title": "Birth Year"
+        },
+        "notes": {
+          "default": "",
+          "description": "Injuries, preferences, equipment: anything the coach should know",
+          "title": "Notes",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Athlete",
+      "type": "object"
+    },
+    "Availability": {
+      "properties": {
+        "weekly_hours_max": {
+          "default": 6,
+          "description": "Most hours you want to train in a week",
+          "title": "Weekly Hours Max",
+          "type": "number"
+        },
+        "days": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Day"
+          },
+          "description": "Keys mon, tue, wed, thu, fri, sat, sun",
+          "title": "Days",
+          "type": "object"
+        }
+      },
+      "title": "Availability",
+      "type": "object"
+    },
+    "Day": {
+      "properties": {
+        "minutes": {
+          "default": 0,
+          "description": "Minutes you can train this day; 0 = rest day",
+          "title": "Minutes",
+          "type": "integer"
+        },
+        "indoor_only": {
+          "default": false,
+          "description": "True if you can only train indoors (Zwift) this day",
+          "title": "Indoor Only",
+          "type": "boolean"
+        },
+        "note": {
+          "default": "",
+          "description": "E.g. 'pool open 19:00-21:00'",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "title": "Day",
+      "type": "object"
+    },
+    "Goal": {
+      "additionalProperties": true,
+      "description": "A goal. Extra fields are allowed and passed to the coach as-is.",
+      "properties": {
+        "id": {
+          "description": "Short unique id, e.g. '10k'",
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "description": "race_category (e.g. Zwift D to B), body_weight, event_time (target time or pace), finish_event, distance (e.g. swim 1900 m), progression (steps like sprint > olympic > 70.3), free (anything else)",
+          "enum": [
+            "race_category",
+            "body_weight",
+            "event_time",
+            "finish_event",
+            "distance",
+            "progression",
+            "free"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "description": "The goal in your own words",
+          "title": "Title",
+          "type": "string"
+        },
+        "sport": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ride, run, swim, triathlon, ...",
+          "title": "Sport"
+        },
+        "priority": {
+          "default": "B",
+          "description": "A = most important",
+          "enum": [
+            "A",
+            "B",
+            "C"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target date, month or season, free form",
+          "title": "Date"
+        },
+        "current_kg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "body_weight goals: weight now",
+          "title": "Current Kg"
+        },
+        "target_kg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "body_weight goals: target weight",
+          "title": "Target Kg"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "title"
+      ],
+      "title": "Goal",
+      "type": "object"
+    },
+    "Intervals": {
+      "properties": {
+        "athlete_id": {
+          "default": "0",
+          "description": "'0' = the athlete that owns the API key",
+          "title": "Athlete Id",
+          "type": "string"
+        },
+        "api_key_env": {
+          "default": "INTERVALS_API_KEY",
+          "description": "Name of the .env variable holding the key",
+          "title": "Api Key Env",
+          "type": "string"
+        }
+      },
+      "title": "Intervals",
+      "type": "object"
+    },
+    "Models": {
+      "properties": {
+        "plan": {
+          "default": "claude-opus-5-5",
+          "description": "Claude model for the weekly plan",
+          "title": "Plan",
+          "type": "string"
+        },
+        "daily": {
+          "default": "claude-opus-5-5",
+          "description": "Claude model for the daily message",
+          "title": "Daily",
+          "type": "string"
+        }
+      },
+      "title": "Models",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "athlete": {
+      "$ref": "#/$defs/Athlete"
+    },
+    "sports": {
+      "default": [
+        "ride"
+      ],
+      "description": "Sports the coach may plan",
+      "items": {
+        "enum": [
+          "ride",
+          "run",
+          "swim",
+          "strength"
+        ],
+        "type": "string"
+      },
+      "title": "Sports",
+      "type": "array"
+    },
+    "availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "goals": {
+      "items": {
+        "$ref": "#/$defs/Goal"
+      },
+      "title": "Goals",
+      "type": "array"
+    },
+    "intervals": {
+      "$ref": "#/$defs/Intervals"
+    },
+    "models": {
+      "$ref": "#/$defs/Models"
+    }
+  },
+  "required": [
+    "athlete"
+  ],
+  "title": "Profile",
+  "type": "object"
+}

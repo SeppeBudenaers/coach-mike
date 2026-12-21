@@ -1,0 +1,107 @@
+{
+  "$schema": "./profile.schema.json",
+  "athlete": {
+    "name": "Alex",
+    "language": "en",
+    "height_cm": 178,
+    "notes": "Rides mostly indoors on Zwift with a smart trainer. Runs outside. Knee gets sore above 15 km."
+  },
+  "sports": [
+    "ride",
+    "run",
+    "swim"
+  ],
+  "availability": {
+    "weekly_hours_max": 7,
+    "days": {
+      "mon": {
+        "minutes": 0
+      },
+      "tue": {
+        "minutes": 75,
+        "indoor_only": true
+      },
+      "wed": {
+        "minutes": 45
+      },
+      "thu": {
+        "minutes": 60,
+        "note": "pool open 19:00-21:00"
+      },
+      "fri": {
+        "minutes": 0
+      },
+      "sat": {
+        "minutes": 150
+      },
+      "sun": {
+        "minutes": 90
+      }
+    }
+  },
+  "goals": [
+    {
+      "id": "cat-up",
+      "type": "race_category",
+      "title": "Move up to Zwift category B",
+      "sport": "ride",
+      "priority": "A",
+      "current": "D",
+      "target": "B"
+    },
+    {
+      "id": "weight",
+      "type": "body_weight",
+      "title": "Reach 72 kg",
+      "priority": "B",
+      "current_kg": 76,
+      "target_kg": 72
+    },
+    {
+      "id": "10k",
+      "type": "event_time",
+      "title": "Run a 10K in under 55 minutes",
+      "sport": "run",
+      "priority": "A",
+      "distance_km": 10,
+      "target_time": "54:59",
+      "date": "2027-05"
+    },
+    {
+      "id": "swim",
+      "type": "distance",
+      "title": "Swim 1.5 km without stopping",
+      "sport": "swim",
+      "priority": "C",
+      "distance_m": 1500
+    },
+    {
+      "id": "tri",
+      "type": "progression",
+      "title": "From sprint triathlon to 70.3",
+      "sport": "triathlon",
+      "priority": "B",
+      "steps": [
+        "sprint",
+        "olympic",
+        "70.3"
+      ],
+      "date": "2028"
+    },
+    {
+      "id": "holiday",
+      "type": "free",
+      "title": "Be fit for a week of climbing in the Alps in July",
+      "priority": "C",
+      "date": "2027-07"
+    }
+  ],
+  "intervals": {
+    "athlete_id": "0",
+    "api_key_env": "INTERVALS_API_KEY"
+  },
+  "models": {
+    "plan": "claude-opus-5-5",
+    "daily": "claude-opus-5-5"
+  }
+}

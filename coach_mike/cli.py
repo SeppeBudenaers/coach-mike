@@ -125,7 +125,7 @@ def cmd_today(args, profile, ic) -> None:
 def main(argv: list[str] | None = None) -> None:
     load_dotenv()
     ap = argparse.ArgumentParser(prog="coach-mike", description="Your AI endurance coach on top of Intervals.icu")
-    ap.add_argument("--profile", help="athlete profile YAML (default: profiles/me.yaml or $COACH_MIKE_PROFILE)")
+    ap.add_argument("--profile", help="athlete profile JSON (default: profiles/me.json or $COACH_MIKE_PROFILE)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="fitness, last week and what's planned (no AI, free)")
     p = sub.add_parser("plan", help="plan the coming days with Claude (dry run unless --push)")
