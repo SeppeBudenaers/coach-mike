@@ -1,7 +1,7 @@
 {
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const SPORT = {ride:{c:"#ff5a36",l:"Ride"},run:{c:"#3fa7e0",l:"Run"},swim:{c:"#8b6cf0",l:"Swim"},strength:{c:"#e0a020",l:"Strength"}};
+const SPORT = {ride:{c:"var(--s2)",l:"Ride"},run:{c:"var(--s1)",l:"Run"},swim:{c:"var(--s3)",l:"Swim"},strength:{c:"var(--s4)",l:"Strength"}};
 const sc = s => (SPORT[s] || {c:"#8a9bb0"}).c;
 const sl = s => (SPORT[s] || {l:s}).l;
 const DAYS = ["mon","tue","wed","thu","fri","sat","sun"];
@@ -52,6 +52,7 @@ function route() {
     document.querySelectorAll("section[data-page=settings] > .wrap > [data-sub]").forEach(d => d.hidden = d.dataset.sub !== sb);
   }
   window.scrollTo(0, 0);
+  if (pg === "training") loadHistory();
 }
 addEventListener("hashchange", route);
 
@@ -93,12 +94,6 @@ function renderStatus() {
   $("start").min = s.today;
   $("planNote").textContent = s.demo ? "Demo: a rule-based plan, no AI, free." : `Uses ${s.plan_model}: about $0.10–0.40 per plan, up to a minute.`;
 
-  const max = Math.max(60, ...s.weeks.map(w => sum(w.minutes)));
-  const sports = [...new Set(s.weeks.flatMap(w => Object.keys(w.minutes)))];
-  $("weeks").innerHTML = s.weeks.map(w => `<div class="wcol">${sports.map(sp => w.minutes[sp] ? `<i style="height:${w.minutes[sp] / max * 100}%;background:${sc(sp)}" title="${esc(sl(sp))} ${esc(hm(w.minutes[sp]))}"></i>` : "").join("")}</div>`).join("");
-  $("wlab").innerHTML = s.weeks.map(w => `<span>${esc(fmtDay(w.start).replace(/^\w+,?\s/, ""))}<br><b>${esc(hm(sum(w.minutes)))}</b></span>`).join("");
-  $("legend").innerHTML = sports.map(sp => `<span style="--c:${sc(sp)}">${esc(sl(sp))}</span>`).join("");
-  $("acts").innerHTML = s.recent.map(a => `<div class="act"><span class="dot" style="background:${sc(a.sport)}"></span><div><b>${esc(a.name)}</b><br><span class="small mute">${esc(fmtDay(a.date))} · ${esc(hm(a.minutes))}${a.km ? ` · ${esc(a.km)} km` : ""}</span></div><span class="small">load ${esc(a.load ?? "–")}</span></div>`).join("") || '<div class="empty">Nothing in the last 7 days.</div>';
 }
 
 async function loadPlans() {
@@ -334,7 +329,7 @@ function trainingPayload() {
 /* ---------- calendar management ---------- */
 let MGR = null;
 const ENGINES = [
-  ["rules", "Rules", "Free, no AI. Plans from your training time, goals and fitness with fixed rules. Can't read feedback."],
+  ["rules", "Rules", "Free, no AI. Plans from your training time, goals and fitness with fixed rules. Can't change a plan from your feedback."],
   ["claude_code", "Claude Code", "Uses your Claude Pro or Max subscription, no extra cost. Needs Claude Code installed on this computer."],
   ["api", "Claude API key", "Pay per use, about $3–5 a month. Works anywhere, most reliable."]];
 const engineLabel = id => (ENGINES.find(e => e[0] === id) || [id, id])[1];
@@ -380,7 +375,7 @@ function renderManager() {
       <p class="mute">Turn it on and Coach Mike plans the coming week by itself, puts it straight on your Intervals.icu calendar and keeps it up to date. No sending needed.</p>
       <a class="btn" href="#settings-coach">Set it up</a>`;
   }
-  $("fbList").innerHTML = m.feedback?.length ? "What you've told Coach Mike so far:<ul>" + m.feedback.map(f => `<li>${esc(f.text)}</li>`).join("") + "</ul>" : "";
+  $("fbList").innerHTML = m.feedback?.length ? "Your feedback on this week:<ul>" + m.feedback.map(f => `<li>${esc(f.text)}</li>`).join("") + "</ul>" : "";
 }
 async function loadManager() {
   try { MGR = await api("GET", "/api/manager"); renderManager(); } catch (e) { /* not connected yet */ }
@@ -493,6 +488,48 @@ $("mgRestore").addEventListener("click", e => {
 
 // While managing, check now and then for updates from the background planner.
 setInterval(() => { if (MGR?.manage && !document.hidden) loadManager(); }, 60000);
+
+/* ---------- training charts ---------- */
+let HIST = null, histDays = +(localStorage.getItem("cm-days") || 90), loadMode = localStorage.getItem("cm-loadmode") || "load", histBusy = false;
+function pressed(group, attr, val) { document.querySelectorAll(`#${group} button`).forEach(b => b.setAttribute("aria-pressed", String(b.dataset[attr] === String(val)))); }
+async function loadHistory() {
+  if (histBusy) return;
+  histBusy = true;
+  pressed("range", "days", histDays); pressed("loadMode", "mode", loadMode);
+  try { HIST = await api("GET", `/api/history?days=${histDays}`); drawTraining(); }
+  catch (e) { $("fitNote").textContent = e.message; }
+  finally { histBusy = false; }
+}
+function drawTraining() {
+  if (!HIST || $("fitChart").closest("[data-page]").hidden) return;
+  const C = window.CoachCharts;
+  C.reset();
+  const last = C.fitness($("fitChart"), HIST.daily);
+  C.form($("formChart"), HIST.daily);
+  $("fitLegend").innerHTML = `<span style="--c:var(--s1)">Fitness</span><span style="--c:var(--s2)">Fatigue</span>`;
+  $("fitNote").textContent = last ? `Now: fitness ${last.fitness}, fatigue ${last.fatigue}, form ${last.form > 0 ? "+" : ""}${last.form}.` : "";
+  const used = C.load($("loadChart"), HIST.weeks, loadMode);
+  $("loadLegend").innerHTML = used.map(([, name, c]) => `<span style="--c:${c}">${esc(name)}</span>`).join("");
+  const rows = HIST.daily.slice(-60).reverse();
+  $("fitTable").innerHTML = "<thead><tr><th>Date</th><th>Fitness</th><th>Fatigue</th><th>Form</th></tr></thead><tbody>" +
+    rows.map(d => `<tr><td>${esc(fmtDay(d.date))}</td><td>${esc(d.fitness)}</td><td>${esc(d.fatigue)}</td><td>${esc(d.form)}</td></tr>`).join("") + "</tbody>";
+  $("actTable").innerHTML = "<thead><tr><th>Date</th><th>Activity</th><th>Sport</th><th>Time</th><th>Distance</th><th>Load</th></tr></thead><tbody>" +
+    (HIST.activities.slice(0, 100).map(a => `<tr><td>${esc(fmtDay(a.date))}</td><td>${esc(a.name)}</td><td><span class="dot" style="display:inline-block;width:10px;height:10px;background:${C.sportColor(a.sport)};margin-right:6px"></span>${esc(C.sportName(a.sport))}</td><td>${esc(hm(a.minutes))}</td><td>${a.km ? esc(a.km) + " km" : "–"}</td><td>${esc(a.load ?? "–")}</td></tr>`).join("")
+      || '<tr><td colspan="6" class="mute">No activities in this range.</td></tr>') + "</tbody>";
+}
+$("range").addEventListener("click", e => {
+  const b = e.target.closest("[data-days]"); if (!b) return;
+  histDays = +b.dataset.days; try { localStorage.setItem("cm-days", histDays); } catch {}
+  loadHistory();
+});
+$("loadMode").addEventListener("click", e => {
+  const b = e.target.closest("[data-mode]"); if (!b) return;
+  loadMode = b.dataset.mode; try { localStorage.setItem("cm-loadmode", loadMode); } catch {}
+  pressed("loadMode", "mode", loadMode); drawTraining();
+});
+let redrawTimer;
+const chartResize = new ResizeObserver(() => { clearTimeout(redrawTimer); redrawTimer = setTimeout(drawTraining, 100); });
+chartResize.observe($("fitChart"));
 
 route();
 load();

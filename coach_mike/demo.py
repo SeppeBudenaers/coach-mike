@@ -61,15 +61,28 @@ class FakeIntervals:
                 "moving_time": round(mins * 60), "distance": km * 1000, "icu_training_load": round(load)}
 
     def wellness(self, oldest: date, newest: date) -> list[dict]:
+        """Fitness (42-day) and fatigue (7-day) averages of daily load, the way Intervals.icu works them out."""
         start_kg = next((g.current_kg for g in self.profile.goals if g.type == "body_weight" and g.current_kg), None)
-        rows = []
-        d = oldest
+        warm = oldest - timedelta(days=120)
+        load: dict[str, float] = {}
+        for a in self.activities(warm, newest):
+            k = a["start_date_local"][:10]
+            load[k] = load.get(k, 0) + a["icu_training_load"]
+        ctl = atl = 20.0
+        rows, week_ago = [], {}
+        d = warm
         while d <= newest:
-            n = (newest - d).days
-            row = {"id": d.isoformat(), "ctl": 44.0 - n * 0.15, "atl": 51.0 - n * 0.4, "rampRate": 2.4}
-            if start_kg and n % 2 == 0:
-                row["weight"] = round(start_kg - 0.6 + n * 0.03, 1)
-            rows.append(row)
+            x = load.get(d.isoformat(), 0)
+            ctl += (x - ctl) / 42
+            atl += (x - atl) / 7
+            week_ago[d] = ctl
+            if d >= oldest:
+                n = (newest - d).days
+                row = {"id": d.isoformat(), "ctl": round(ctl, 1), "atl": round(atl, 1),
+                       "rampRate": round(ctl - week_ago.get(d - timedelta(days=7), ctl), 1)}
+                if start_kg and n % 2 == 0:
+                    row["weight"] = round(start_kg - 0.6 + n * 0.012, 1)
+                rows.append(row)
             d += timedelta(days=1)
         return rows
 
@@ -149,7 +162,7 @@ class DemoCoach:
                 if g.sport == sport or (g.sport == "triathlon") or (g.type == "body_weight"):
                     _GOAL_IDS.setdefault(sport, []).append(g.id)
 
-    def plan(self, snap, start: date, days: int, feedback: list[str] | None = None) -> tuple[WeekPlan, list[str]]:
+    def plan(self, snap, start: date, days: int, feedback: list[str] | None = None, current=None) -> tuple[WeekPlan, list[str]]:
         # Shorten sessions step by step until the plan fits the safe load ramp.
         for factor in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5):
             plan = self._build(start, days, factor)

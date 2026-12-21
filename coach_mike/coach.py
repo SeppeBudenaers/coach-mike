@@ -197,7 +197,8 @@ class Coach:
         return snap
 
     # --- weekly plan -------------------------------------------------------
-    def plan(self, snap: Snapshot, start: date, days: int, feedback: list[str] | None = None) -> tuple[WeekPlan, list[str]]:
+    def plan(self, snap: Snapshot, start: date, days: int, feedback: list[str] | None = None,
+             current: WeekPlan | None = None) -> tuple[WeekPlan, list[str]]:
         snap = self._with_overrides(snap)
         end = start + timedelta(days=days - 1)
         window = {
@@ -206,9 +207,13 @@ class Coach:
             "load_cap_for_window": round(load_cap(snap.recent_load) * days / 7),
         }
         user = "Training data (JSON):\n" + json.dumps({**snap.as_dict(), **window}, ensure_ascii=False)
+        if current is not None:
+            user += ("\n\nThis is the plan the athlete is looking at for these days:\n" + current.model_dump_json()
+                     + "\n\nRevise this plan according to the athlete's feedback below. Change only what the feedback "
+                     "is about (and whatever must change with it to stay safe and balanced); keep the other sessions "
+                     "as they are. In the summary, say briefly what you changed.")
         if feedback:
-            user += "\n\nThe athlete's feedback on earlier plans (most recent last). Take it into account:\n- "
-            user += "\n- ".join(feedback)
+            user += "\n\nThe athlete's feedback on this plan (oldest first, the last one is new):\n- " + "\n- ".join(feedback)
         plan = self._parse_plan(user)
         errs = check_plan(plan, self.p, start, days, snap.recent_load)
         if errs:  # one repair round with the exact problems

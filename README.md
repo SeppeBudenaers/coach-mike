@@ -51,7 +51,7 @@ Turn this on under **Settings → Coach** and Coach Mike runs your calendar whil
 - it keeps the coming week planned and puts every session straight on your Intervals.icu calendar (no send button)
 - it removes other planned workouts from tomorrow on, after saving a copy; notes, races and finished activities stay
 - it re-plans a couple of minutes after you change your goals, training time or numbers
-- on the **Plan** page you can tell it what you don't like ("Thursday is too hard"); it re-plans and remembers it
+- on the **Plan** page you can tell it what you don't like about the week ("Thursday is too hard"); it revises that week's plan and keeps the rest (feedback isn't carried over to later weeks)
 - **Turn off and bring back my own workouts** removes Coach Mike's future sessions and restores everything it removed
 
 Demo mode has its own separate state, so trying things in demo never touches your real calendar.

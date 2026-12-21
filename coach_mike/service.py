@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .coach import METRIC_KEYS, Coach, Snapshot, gather
 from .config import Profile
-from .intervals import TAG, is_ours
+from .intervals import TAG, is_ours, summarize_activity
 from .workouts import WeekPlan, to_intervals_event, to_intervals_text
 
 DATA = Path("data")
@@ -65,6 +65,39 @@ def status(profile: Profile, ic, today: date | None = None) -> dict:
     }
 
 
+def history(ic, days: int = 90, today: date | None = None) -> dict:
+    """Day-by-day fitness, fatigue, form and weight, plus weekly load per sport, for the charts."""
+    today = today or date.today()
+    days = max(14, min(days, 730))
+    oldest = today - timedelta(days=days - 1)
+    rows = ic.wellness(oldest, today)
+    daily = []
+    for r in rows:
+        d = str(r.get("id") or r.get("date") or "")[:10]
+        if not d or r.get("ctl") is None:
+            continue
+        ctl, atl = float(r["ctl"]), float(r.get("atl") or 0)
+        daily.append({"date": d, "fitness": round(ctl, 1), "fatigue": round(atl, 1), "form": round(ctl - atl, 1),
+                      "weight": r.get("weight")})
+    daily.sort(key=lambda x: x["date"])
+
+    acts = sorted((summarize_activity(a) for a in ic.activities(oldest, today)), key=lambda a: a["date"])
+    first = week_start(oldest)
+    weeks: dict[str, dict] = {}
+    w = first
+    while w <= today:
+        weeks[w.isoformat()] = {"start": w.isoformat(), "load": {}, "minutes": {}}
+        w += timedelta(weeks=1)
+    for a in acts:
+        k = week_start(date.fromisoformat(a["date"])).isoformat()
+        if k in weeks:
+            wk = weeks[k]
+            wk["load"][a["sport"]] = wk["load"].get(a["sport"], 0) + (a["load"] or 0)
+            wk["minutes"][a["sport"]] = wk["minutes"].get(a["sport"], 0) + a["minutes"]
+    return {"from": oldest.isoformat(), "to": today.isoformat(), "daily": daily,
+            "weeks": list(weeks.values()), "activities": acts[::-1]}
+
+
 def metrics(profile: Profile, snap_numbers: dict) -> dict:
     """Your numbers: what Intervals.icu says, what you typed, and which one Coach Mike uses."""
     a = profile.athlete
@@ -73,11 +106,11 @@ def metrics(profile: Profile, snap_numbers: dict) -> dict:
 
 
 def make_plan(profile: Profile, ic, start: date, days: int, coach=None, feedback: list[str] | None = None,
-              prefix: str = "plan-") -> tuple[WeekPlan, list[str], Path]:
+              prefix: str = "plan-", current: WeekPlan | None = None) -> tuple[WeekPlan, list[str], Path]:
     today = date.today()
     end = start + timedelta(days=days - 1)
     snap: Snapshot = gather(ic, today, start, end)
-    plan, errs = (coach or Coach(profile)).plan(snap, start, days, feedback=feedback)
+    plan, errs = (coach or Coach(profile)).plan(snap, start, days, feedback=feedback, current=current)
     DATA.mkdir(exist_ok=True)
     out = DATA / f"{prefix}{start.isoformat()}.json"
     out.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
@@ -159,15 +192,17 @@ def backup_count(backup_path: Path | None = None) -> int:
     return sum(1 for b in _read(backup_path or backup_file()) if str(b.get("start_date_local", ""))[:10] > today)
 
 
-def feedback_list(path: Path | None = None) -> list[dict]:
-    return _read(path or feedback_file())
+def feedback_list(path: Path | None = None, week: str | None = None) -> list[dict]:
+    """Feedback is about one week's plan: pass that plan's first day to get only its feedback."""
+    fb = _read(path or feedback_file())
+    return [f for f in fb if f.get("week") == week] if week is not None else fb
 
 
-def add_feedback(text: str, path: Path | None = None) -> None:
+def add_feedback(text: str, path: Path | None = None, week: str | None = None) -> None:
     path = path or feedback_file()
     fb = _read(path)
-    fb.append({"at": datetime.now().isoformat(timespec="seconds"), "text": text.strip()[:1000]})
-    _write(path, fb[-50:])
+    fb.append({"at": datetime.now().isoformat(timespec="seconds"), "week": week, "text": text.strip()[:1000]})
+    _write(path, fb[-100:])
 
 
 def plan_view(plan: WeekPlan, errs: list[str]) -> dict:

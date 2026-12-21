@@ -222,8 +222,8 @@ def test_calendar_management_backs_up_replaces_and_restores(monkeypatch, tmp_pat
     assert not (tmp_path / "removed-workouts.json").exists() and "manager" not in st.load() and st.load()["demo_manager"]["manage"]
 
     assert app.autoplan() is None  # already planned a week ahead: no churn
-    fb = app.post_feedback({"text": "No runs on Wednesday please"})
-    assert "Saved" in fb["note"] and service.feedback_list(service.feedback_file(True))[-1]["text"] == "No runs on Wednesday please"
+    with pytest.raises(ValueError, match="rule-based coach can't read feedback"):
+        app.post_feedback({"text": "No runs on Wednesday please"})
 
     r = app.post_restore({})
     assert r["restored"] == 1 and r["manage"] is False
@@ -258,6 +258,43 @@ def test_claude_code_engine(monkeypatch, profile):
     monkeypatch.setattr(subprocess, "run", not_logged_in)
     with pytest.raises(cm.CoachError, match="isn't signed in"):
         cm.Coach(profile, engine="claude_code")._ask("m", "t", "u")
+
+
+def test_feedback_revises_the_shown_week_only(monkeypatch, tmp_path):
+    from coach_mike import service
+    from coach_mike import settings as st
+    from coach_mike.web import App
+
+    monkeypatch.setattr(service, "DATA", tmp_path)
+    monkeypatch.setattr(st, "SETTINGS", tmp_path / "settings.json")
+    monkeypatch.setattr(App, "engine", property(lambda self: "api"))
+    app = App(str(EXAMPLE), demo=True)
+    start = service.next_monday(date.today())
+    d = lambda n: (start + timedelta(days=n)).isoformat()
+    first = WeekPlan(summary="v1", workouts=[ride(d(1)), ride(d(3), name="Thursday hard")])
+    calls = []
+
+    class Stub:
+        def plan(self, snap, s, days, feedback=None, current=None):
+            calls.append((s, days, feedback, current))
+            if current is None:
+                return first, []
+            return WeekPlan(summary="v2", workouts=[w for w in current.workouts if w.name != "Thursday hard"]), []
+
+    app._coach = Stub()
+    app.post_plan({"start": start.isoformat(), "days": 7})
+    assert calls[-1][2] is None  # a new plan carries no old feedback
+    r = app.post_feedback({"text": "Thursday is too hard"})
+    s, days, fb, current = calls[-1]
+    assert current.summary == "v1" and [w.name for w in current.workouts] == ["Endurance", "Thursday hard"]
+    assert fb == ["Thursday is too hard"] and s == start
+    assert r["plan"]["summary"] == "v2" and [w["name"] for w in r["plan"]["workouts"]] == ["Endurance"]
+    assert [f["text"] for f in r["feedback"]] == ["Thursday is too hard"]
+    app.post_feedback({"text": "and no Tuesday"})
+    assert calls[-1][2] == ["Thursday is too hard", "and no Tuesday"]  # the week's feedback thread
+    app.post_plan({"start": (start + timedelta(days=7)).isoformat(), "days": 7})
+    assert calls[-1][2] is None  # next week starts fresh
+    assert service.feedback_list(service.feedback_file(True), week=(start + timedelta(days=7)).isoformat()) == []
 
 
 def test_schema_file_is_up_to_date():

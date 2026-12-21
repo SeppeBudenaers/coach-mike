@@ -11,6 +11,7 @@ import webbrowser
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 import requests
 from pydantic import ValidationError
@@ -153,9 +154,8 @@ class App:
                     return None  # failed recently: wait before retrying
             days = 7 if not (force and until and until > start) else min(14, max(7, (until - start).days + 1))
             end = start + timedelta(days=days - 1)
-            fb = [f["text"] for f in service.feedback_list(self._fb)[-10:]]
-            try:
-                plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, feedback=fb, prefix=self._prefix)
+            try:  # a new plan starts fresh: feedback belongs to the week it was given on
+                plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, prefix=self._prefix)
                 if errs:
                     raise ValueError("the plan broke the safety rules: " + "; ".join(errs[:3]))
                 res = service.take_over(self.ic, plan, start, end, self._backup)
@@ -188,7 +188,7 @@ class App:
         s = self._mload()
         out = {"manage": self.managing, "engine": self.engine, "planned_until": s.get("planned_until"),
                "last_run": s.get("last_run"), "stale": bool(s.get("stale")), "backups": service.backup_count(self._backup),
-               "feedback": service.feedback_list(self._fb)[-5:], "busy": self.plan_lock.locked(), "plan": None}
+               "feedback": [], "busy": self.plan_lock.locked(), "plan": None}
         if self.plan and self.window:
             out["plan"] = self._view(self.plan, [], *self.window)
         else:
@@ -202,7 +202,19 @@ class App:
                     out["plan"] = self._view(p, [], start, 7)
                 except Exception:
                     pass
+        if out["plan"]:
+            out["feedback"] = service.feedback_list(self._fb, week=out["plan"]["start"])
         return out
+
+    def _shown(self) -> tuple[WeekPlan, date, int] | None:
+        """The plan the athlete is looking at: the one in memory, or the one last put on the calendar."""
+        if self.plan and self.window:
+            return self.plan, *self.window
+        s = self._mload()
+        f = service.DATA / f"{self._prefix}{s.get('plan_start', '')}.json"
+        if s.get("plan_start") and f.is_file():
+            return WeekPlan.model_validate_json(f.read_text(encoding="utf-8")), date.fromisoformat(s["plan_start"]), 7
+        return None
 
     def post_manager(self, body) -> dict:
         s = self._mload()
@@ -220,26 +232,44 @@ class App:
         return self.get_manager({})
 
     def post_feedback(self, body) -> dict:
+        """Revise the week the athlete is looking at. Feedback is about that week only and isn't carried over."""
         text = str(body.get("text", "")).strip()
         if not text:
             raise ValueError("Write what you'd like to change.")
-        service.add_feedback(text, self._fb)
+        shown = self._shown()
+        if not shown:
+            raise ValueError("Make or open a plan first, then tell Coach Mike what to change about it.")
+        current, start, days = shown
         if self.engine == "rules":
-            note = "Saved. The rule-based coach can't read feedback; it's used once Claude plans for you."
-        else:
-            note = "Saved. Coach Mike re-planned with your feedback."
+            raise ValueError("The rule-based coach can't read feedback. Pick Claude Code or the Claude API under Settings > Coach.")
+        week = start.isoformat()
+        end = start + timedelta(days=days - 1)
+        tomorrow = date.today() + timedelta(days=1)
+        if end < tomorrow:
+            raise ValueError("That week is over: there's nothing left to change.")
+        new_start = max(start, tomorrow)  # days that have passed stay as they were
+        keep = WeekPlan(summary=current.summary, workouts=[w for w in current.workouts if w.day >= new_start])
+        service.add_feedback(text, self._fb, week=week)
+        fb = [f["text"] for f in service.feedback_list(self._fb, week=week)]
+        new_days = (end - new_start).days + 1
+        plan, errs, _ = service.make_plan(self.profile, self.ic, new_start, new_days, coach=self.coach,
+                                          feedback=fb, prefix=self._prefix, current=keep)
+        if errs:
+            raise ValueError("The revised plan broke the safety rules, so nothing changed: " + "; ".join(errs[:3]))
+        # keep the week together: earlier days of the shown plan plus the revised days
+        merged = WeekPlan(summary=plan.summary, workouts=[w for w in current.workouts if w.day < new_start] + plan.workouts)
+        (service.DATA / f"{self._prefix}{week}.json").write_text(merged.model_dump_json(indent=2), encoding="utf-8")
+        note = "Coach Mike revised this week's plan."
         if self.managing:
-            self.autoplan(force=True)
-        elif self.plan and self.window:
-            start, days = self.window
-            if start <= date.today():
-                start = date.today() + timedelta(days=1)
-            fb = [f["text"] for f in service.feedback_list(self._fb)[-10:]]
-            plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, feedback=fb, prefix=self._prefix)
-            self.plan, self.window = plan, (start, days)
-            return {**self.get_manager({}), "plan": self._view(plan, errs, start, days), "note": note}
-        return {**self.get_manager({}), "note": note}
-
+            service.take_over(self.ic, plan, new_start, end, self._backup)
+            s = self._mload()
+            s["plan_start"] = week
+            s["last_run"] = {"at": datetime.now().isoformat(timespec="seconds"), "ok": True,
+                             "msg": f"Revised {new_start:%a %d %b} to {end:%a %d %b} with your feedback."}
+            self._msave(s)
+            note += " It's updated on your calendar."
+        self.plan, self.window = merged, (start, days)
+        return {**self.get_manager({}), "plan": self._view(merged, [], start, days), "note": note}
     def post_restore(self, _body) -> dict:
         s = self._mload()
         s["manage"] = False
@@ -270,6 +300,13 @@ class App:
         s = service.status(self.profile, self.ic)
         return {**s, **base}
 
+    def get_history(self, body) -> dict:
+        try:
+            days = int(body.get("days", 90))
+        except (TypeError, ValueError):
+            days = 90
+        return service.history(self.ic, days)
+
     def get_profile(self, _body) -> dict:
         return {"profile": self.profile.model_dump(), "can_save": self.can_save_profile()}
 
@@ -285,8 +322,7 @@ class App:
             raise ValueError("Can't plan in the past.")
         if not 1 <= days <= 14:
             raise ValueError("Plan between 1 and 14 days.")
-        fb = [f["text"] for f in service.feedback_list(self._fb)[-10:]]
-        plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, feedback=fb, prefix=self._prefix)
+        plan, errs, _ = service.make_plan(self.profile, self.ic, start, days, coach=self.coach, prefix=self._prefix)
         self.plan, self.window = plan, (start, days)
         sent = None
         if self.managing and not errs:  # managed calendar: no send button, it goes straight on
@@ -429,6 +465,7 @@ class App:
 ROUTES = {
     ("GET", "/api/status"): App.get_status,
     ("GET", "/api/profile"): App.get_profile,
+    ("GET", "/api/history"): App.get_history,
     ("PUT", "/api/profile"): App.put_profile,
     ("POST", "/api/plan"): App.post_plan,
     ("POST", "/api/push"): App.post_push,
@@ -487,6 +524,8 @@ def make_handler(app: App, port: int):
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
                     body = json.loads(self.rfile.read(n)) if n else {}
+                    if method == "GET":  # GET passes its options in the query string
+                        body = dict(parse_qsl(self.path.partition("?")[2]))
                     with app.lock:
                         self._json(200, fn(app, body))
                 except ValidationError as e:

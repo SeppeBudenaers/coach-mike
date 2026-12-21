@@ -64,8 +64,8 @@
     </div>
     <div id="plan"><div class="empty">No plan yet. Pick a first day and press <b>Make a plan</b>, or open a saved one.</div></div>
     <div class="card" id="fbBox" style="margin-top:18px" hidden>
-      <h3>Not happy with it?</h3>
-      <p class="mute">Tell Coach Mike what to change, like "Thursday is too hard", "no swimming this week" or "I'd rather ride outside on Saturday". It re-plans and remembers it for next time.</p>
+      <h3>Not happy with this week?</h3>
+      <p class="mute">Tell Coach Mike what to change, like "Thursday is too hard", "no swimming this week" or "I'd rather ride outside on Saturday". It changes this plan and keeps the rest; your feedback only applies to this week. For lasting changes, use Settings or Goals.</p>
       <label class="field" for="fbText">Your feedback<textarea id="fbText"></textarea></label>
       <div class="row" style="margin-top:12px"><button class="btn" id="fbBtn">Update my plan</button><span class="small mute" id="fbNote"></span></div>
       <div id="fbList" class="small mute" style="margin-top:12px"></div>
@@ -85,19 +85,33 @@
 
 <!-- TRAINING -->
 <section data-page="training" class="band" hidden>
-  <div class="wrap two">
-    <div>
-      <h1>Training</h1>
-      <p class="mute">Hours per week over the last 6 weeks, by sport.</p>
-      <div class="weeks" id="weeks" role="img" aria-label="Weekly training hours by sport"></div>
-      <div class="wlab" id="wlab"></div>
-      <div class="legend" id="legend"></div>
+  <div class="wrap">
+    <div class="row" style="justify-content:space-between;align-items:end">
+      <div><h1>Training</h1><p class="mute" style="margin:0">From your Intervals.icu data. Hover a chart for the numbers on a day.</p></div>
+      <div class="seg" id="range" role="group" aria-label="Time range">
+        <button data-days="42">6 weeks</button><button data-days="90">3 months</button><button data-days="182">6 months</button><button data-days="365">1 year</button>
+      </div>
     </div>
-    <div>
-      <h2>Last 7 days</h2>
-      <div class="acts-list" id="acts"></div>
+    <div class="vcard">
+      <div class="row" style="justify-content:space-between"><h3>Fitness and fatigue</h3><div class="legend" id="fitLegend"></div></div>
+      <p class="small mute" id="fitNote"></p>
+      <div class="chartbox"><svg id="fitChart" class="vchart" style="height:240px" role="img" aria-label="Fitness and fatigue over time"></svg></div>
+      <h3 style="margin-top:14px">Form</h3>
+      <p class="small mute">Fitness minus fatigue. Between −10 and −30 you're building; below −30 you're at risk of overdoing it; above +5 you're fresh.</p>
+      <div class="chartbox"><svg id="formChart" class="vchart" style="height:150px" role="img" aria-label="Form over time"></svg></div>
+      <details><summary>Show as a table</summary><div class="scroll"><table id="fitTable"></table></div></details>
+    </div>
+    <div class="vcard">
+      <div class="row" style="justify-content:space-between"><h3>Weekly training</h3>
+        <div class="row"><div class="legend" id="loadLegend"></div><div class="seg small" id="loadMode" role="group" aria-label="Measure"><button data-mode="load">Load</button><button data-mode="minutes">Hours</button></div></div></div>
+      <div class="chartbox"><svg id="loadChart" class="vchart" style="height:220px" role="img" aria-label="Weekly training by sport"></svg></div>
+    </div>
+    <div class="vcard">
+      <h3>Activities</h3>
+      <div class="scroll"><table class="stack" id="actTable"></table></div>
     </div>
   </div>
+  <div class="tip" id="tip" hidden></div>
 </section>
 
 <!-- SETTINGS -->
@@ -189,7 +203,7 @@
     <div data-sub="coach" hidden>
       <div class="card">
         <div class="row" style="justify-content:space-between"><h3>Let Coach Mike manage my calendar</h3><span class="status off" id="mgStatus">Off</span></div>
-        <p class="mute">When this is on, Coach Mike keeps the coming week planned by itself and puts every session straight on your Intervals.icu calendar. It <b>removes other planned workouts</b> from tomorrow on (notes, races and finished activities stay), and keeps a copy of everything it removes so you can bring it back. It re-plans when you change your goals, training time or numbers, and when you give feedback on the Plan page.</p>
+        <p class="mute">When this is on, Coach Mike keeps the coming week planned by itself and puts every session straight on your Intervals.icu calendar. It <b>removes other planned workouts</b> from tomorrow on (notes, races and finished activities stay), and keeps a copy of everything it removes so you can bring it back. It re-plans when you change your goals, training time or numbers, and changes a week when you give feedback on the Plan page.</p>
         <div class="row"><button class="btn" id="mgToggle">Turn on</button><button class="btn danger" id="mgRestore" hidden>Turn off and bring back my own workouts</button></div>
         <div class="result" id="mgResult"></div>
       </div>
@@ -211,6 +225,7 @@
   </div>
 </section>
 </main>
+<script src="charts.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
