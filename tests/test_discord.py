@@ -119,6 +119,8 @@ def test_a_wrong_token_is_explained(app, monkeypatch):
     async def go():
         async with online(app, monkeypatch, token="bad-token"):
             assert app.discord.state == "error" and "refused the token" in app.discord.error
+        async with online(app, monkeypatch, token="123456789012345678"):
+            assert app.discord.state == "error" and "Application ID" in app.discord.error
     asyncio.run(go())
 
 

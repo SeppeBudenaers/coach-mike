@@ -330,7 +330,10 @@ class Runner:
                 asyncio.run(self._connect(token, run))
             except discord.LoginFailure:
                 if run == self.run:
-                    self.state, self.error = "error", "Discord refused the token. Copy it again from the Developer Portal."
+                    self.state = "error"
+                    self.error = ("That's the Application ID, not the bot token. In the Developer Portal, go to Bot, press Reset Token "
+                                  "and copy the long code it shows." if token.strip().isdigit() else
+                                  "Discord refused the token. Copy it again from the Developer Portal.")
                 return
             except Exception as e:
                 if run == self.run:

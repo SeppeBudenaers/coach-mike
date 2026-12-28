@@ -472,7 +472,7 @@ const SETTINGS = {
         ${d.error ? `<p class="small" role="alert"><b>${esc(d.error)}</b></p>` : ""}
         ${d.linked ? "" : `<ol class="steps">
           ${step(d.key_set ? "done" : "", `Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord Developer Portal</a>, press <b>New Application</b> and call it Coach Mike.`)}
-          ${step(d.key_set ? "done" : "", "Go to <b>Bot</b>, press <b>Reset Token</b>, copy the token and paste it here. You don't need any of the switches on that page.")}
+          ${step(d.key_set ? "done" : "", "Go to <b>Bot</b>, press <b>Reset Token</b>, copy the long code it shows and paste it here. It's not the Application ID. You don't need any of the switches on that page.")}
           ${step("", d.invite ? `<a href="${esc(d.invite)}" target="_blank" rel="noopener">Add him to a Discord server</a> you're in. A new one with only you in it is fine.` : "Add him to a Discord server you're in. The link shows up here when the token works.")}
           ${step("", d.code ? `In that server, click his name, choose <b>Message</b>, and send him this code: <b class="code">${esc(d.code)}</b>` : "Send him the code that shows up here.")}</ol>`}
         <div class="grid2">${field("dcKey", "Bot token", "", {type: "password", hint: d.key_set ? "Saved " + (d.key_hint || "") : "", placeholder: d.key_set ? "Paste a new token to replace it" : "Paste the token", attrs: 'autocomplete="off"'})}</div>
