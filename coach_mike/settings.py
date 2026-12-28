@@ -15,6 +15,7 @@ ENV = Path(".env")
 SETTINGS = Path("data/settings.json")
 INTERVALS_KEY = "INTERVALS_API_KEY"
 CLAUDE_KEY = "ANTHROPIC_API_KEY"
+DISCORD_KEY = "DISCORD_BOT_TOKEN"
 
 MODELS = [
     {"id": "claude-opus-5-5", "label": "Claude Opus 5.5", "note": "Recommended. $4 / $20 per million tokens in / out"},

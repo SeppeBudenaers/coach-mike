@@ -10,11 +10,13 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import anthropic
 
-from . import prompts
+from pydantic import BaseModel, Field
+
+from . import goal_text, prompts
 from .config import Profile
 from .intervals import IntervalsClient, athlete_metrics, is_ours, summarize_activity
 from .rules import Done, check_plan, load_cap, recent_weekly_load
@@ -29,6 +31,26 @@ METRIC_KEYS = ("weight_kg", "height_cm", "ftp_w", "indoor_ftp_w", "lthr_bpm", "m
 
 class CoachError(RuntimeError):
     pass
+
+
+class GoalAnswer(BaseModel):
+    key: str = Field(description="The field's key, from the list of kinds")
+    value: str
+
+
+class GoalChange(BaseModel):
+    action: Literal["add", "change", "remove"]
+    goal_id: str | None = Field(description="Which existing goal, for change and remove")
+    kind: str | None = Field(description="A kind from the list, or 'free'")
+    title: str | None = Field(description="Only for kind 'free': the goal in a few words")
+    answers: list[GoalAnswer]
+    when: str | None
+    priority: Literal["A", "B", "C"] = Field(description="A = most important, B unless they say so")
+
+
+class ChatReply(BaseModel):
+    reply: str = Field(description="Your message to the athlete")
+    goal_change: GoalChange | None
 
 
 @dataclass
@@ -118,7 +140,7 @@ def ask_claude_code(system: list[dict], user: str, model: str, output_format: ty
     # inherit session variables from a Claude app that may have started Coach Mike.
     env = {k: v for k, v in os.environ.items()
            if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE")
-           and not k.startswith(("CLAUDE_CODE_", "CLAUDE_AGENT_SDK"))}
+           and (k == "CLAUDE_CODE_OAUTH_TOKEN" or not k.startswith(("CLAUDE_CODE_", "CLAUDE_AGENT_SDK")))}
     with tempfile.TemporaryDirectory() as tmp:  # an empty folder: Claude Code sees no project files
         try:
             proc = subprocess.run(args, input=user, capture_output=True, text=True, encoding="utf-8",
@@ -142,7 +164,7 @@ def ask_claude_code(system: list[dict], user: str, model: str, output_format: ty
         try:
             data = json.loads(text)
         except json.JSONDecodeError:
-            raise CoachError("Claude Code didn't return a plan.") from None
+            raise CoachError("Claude Code didn't return a readable answer.") from None
     return output_format.model_validate(data)
 
 
@@ -186,7 +208,7 @@ class Coach:
             raise CoachError("Claude's answer was cut off (max_tokens).")
         if output_format is not None:
             if resp.parsed_output is None:
-                raise CoachError("Claude returned no plan.")
+                raise CoachError("Claude returned no readable answer.")
             return resp.parsed_output
         return "".join(b.text for b in resp.content if b.type == "text").strip()
 
@@ -264,3 +286,20 @@ class Coach:
         snap = self._with_overrides(snap)
         user = "Training data (JSON):\n" + json.dumps(snap.as_dict(), ensure_ascii=False)
         return self._ask(self.p.models.daily, prompts.DAILY_TASK, user, max_tokens=4000)
+
+    # --- chat -------------------------------------------------------------
+    def review(self, facts: dict) -> str:
+        return self._ask(self.p.models.daily, prompts.REVIEW_TASK, "The session (JSON):\n" + json.dumps(facts, ensure_ascii=False),
+                         max_tokens=4000)
+
+    def week(self, facts: dict) -> str:
+        return self._ask(self.p.models.daily, prompts.WEEK_TASK, "The week (JSON):\n" + json.dumps(facts, ensure_ascii=False),
+                         max_tokens=4000)
+
+    def chat(self, context: dict, history: list[dict], text: str) -> ChatReply:
+        """One turn of the conversation. history: {"who": "athlete" | "coach", "text": ...}, oldest first."""
+        user = "Training data (JSON):\n" + json.dumps(context, ensure_ascii=False)
+        if history:
+            user += "\n\nThe conversation so far (JSON, oldest first):\n" + json.dumps(history, ensure_ascii=False)
+        user += "\n\nThe athlete's new message:\n" + text
+        return self._ask(self.p.models.daily, prompts.CHAT_TASK + goal_text.catalogue_text(), user, output_format=ChatReply, max_tokens=6000)

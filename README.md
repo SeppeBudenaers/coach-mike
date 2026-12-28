@@ -8,15 +8,15 @@
 
 A free, open-source training dashboard for cycling, running, swimming and triathlon. It runs on your own computer.
 
-[Try it](#try-it) · [What's next](#whats-next) · [Tell me what I missed](https://github.com/SeppeBudenaers/coach-mike/issues/new/choose)
+[Try it](#try-it) · [Discord](#coach-mike-on-discord) · [Run it on a server](#run-it-on-a-server) · [What's next](#whats-next) · [Tell me what I missed](https://github.com/SeppeBudenaers/coach-mike/issues/new/choose)
 
 </div>
 
 ![The overview page: hours per sport, fitness, fatigue, form and goals](docs/images/overview.png)
 
 > [!NOTE]
-> This is an early version. The dashboard and goals work today. The AI coach that plans your training, and texting
-> with it on Discord, are [still being built](#whats-next).
+> This is an early version. The dashboard, goals and [Coach Mike on Discord](#coach-mike-on-discord) work today. The AI coach
+> that plans your training is [still being built](#whats-next).
 
 ## I'd love your feedback
 
@@ -38,6 +38,7 @@ You need a free GitHub account for this. Want to change the code yourself? See [
   same power, time in zones, aerobic drift
 - **Triathlon:** how your training compares with a sprint, Olympic, 70.3 or full distance
 - **Activities:** every session in detail, with power, heart rate, cadence and altitude
+- **Coach Mike on Discord:** a review after every session, a coach to talk to, and goals you set by texting them
 - **Your own layout:** move, resize, add and remove widgets with **Edit layout**
 
 | Goals | Bike |
@@ -76,15 +77,63 @@ Zwift to Intervals.icu directly, or import the files.
 
 Coach Mike runs at `http://127.0.0.1:8765`, which only your own computer can open. Your activities (`data/`), profile
 (`profiles/me.json`) and keys (`.env`) stay in the Coach Mike folder and Git ignores them. The dashboard only reads from
-Intervals.icu. If you switch on the experimental coach with Claude, your training summary and goals are sent to Claude to
-make the plan.
+Intervals.icu. If you use Discord, the messages between you and Coach Mike go through Discord. If you pick Claude to write his answers, or switch
+on the experimental coach, your training summary, goals and messages are sent to Claude.
+
+## Coach Mike on Discord
+
+- **A review after every session:** what stood out compared with your usual training, new bests, goals that moved and what it means
+  for tomorrow. Press a button to say how it felt, or just reply to talk about it.
+- **Goals by text:** send "sub 50 10K by June" and you get a card with the matching menu goal, what it takes and where you are now.
+  Change it with the menus and press **Save goal**. Nothing is saved before that, and it shows up on your dashboard right away.
+- **By himself:** a recap on Sunday evening, and a check-in after 5 days without training or when your load jumps. You can switch each
+  one off.
+- **Commands:** `/goal`, `/goals`, `/review`, `/week`, `/status` and `/forget`
+
+To set it up, open **Settings > Discord** and follow the four steps there. It takes about five minutes. Coach Mike is your own bot: he
+only talks in private messages, and only with the account that sent him your code.
+
+The reviews, goals and recaps work without AI. To really talk with him, pick Claude Code (your Claude subscription) or a Claude API key
+under **Who writes the answers**. He answers while Coach Mike is running, so for a coach that's always there,
+[run it on a server](#run-it-on-a-server).
+
+## Run it on a server
+
+You need a server with [Docker](https://docs.docker.com/engine/install/). The dashboard and the Discord coach run together in one container.
+
+```sh
+git clone https://github.com/SeppeBudenaers/coach-mike.git
+cd coach-mike
+mkdir coach-mike-data
+docker compose up -d --build
+```
+
+Check two things in `docker-compose.yml` first: your time zone, and `user`, which should match what `id -u` and `id -g` say.
+
+**Bring your data.** Everything personal lives in `coach-mike-data`. To move from your computer, stop Coach Mike there and copy the
+`data` folder, `profiles/me.json` (keep it in a `profiles` folder) and `.env` into it, then run `docker compose restart`. Don't keep both
+running with the same Discord token, or you'll get every answer twice.
+
+**Open the dashboard.** There is no password, so only the server itself can open it. Two safe ways to reach it:
+
+- With SSH: run `ssh -L 8765:127.0.0.1:8765 you@your-server` on your computer and open `http://localhost:8765`.
+- With [Tailscale](https://tailscale.com): run `tailscale serve --bg 8765` on the server, put its address (like
+  `my-server.my-tailnet.ts.net`) in `COACH_MIKE_ALLOWED_HOSTS` and run `docker compose up -d`. Then it opens on your phone too.
+
+Discord needs neither: the bot connects out by itself, so no ports have to be open to the internet.
+
+**Use your Claude subscription.** Sign in once with `docker compose exec coach-mike claude`, then pick Claude Code under
+**Settings > Discord**. The sign-in is kept in `coach-mike-data`.
+
+**Import files:** put them in `coach-mike-data/import` and import the path `/coach/import`.
+**Update:** `git pull`, then `docker compose up -d --build`. **See what's happening:** `docker compose logs -f`.
 
 ## What's next
 
 - [x] Training dashboard for swim, bike, run and triathlon
 - [x] Goals that show what they take
+- [x] Text your coach on Discord: session reviews, goals and check-ins
 - [ ] AI coach in the app: plans your sessions towards your goals and adapts when life gets in the way
-- [ ] Text your coach on Discord about how training went, and have it check in when you could use a hand
 - [ ] More connections: [ask for yours](https://github.com/SeppeBudenaers/coach-mike/issues/new?template=2-connection.yml)
 
 <details>
@@ -180,7 +229,7 @@ coach-mike today              # today's message from Coach Mike
 Pushing a plan first removes workouts Coach Mike created earlier in that window. Anything you added yourself, and
 anything other apps created, is left alone.
 
-Tests use fake Intervals.icu and Claude clients, so they need no keys and cost nothing.
+Tests use fake Intervals.icu and Claude clients and a small fake Discord (`tests/fake_discord.py`), so they need no keys and cost nothing.
 
 ## License
 

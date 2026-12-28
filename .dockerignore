@@ -1,0 +1,7 @@
+# Only what the image needs goes in: never your keys, profile or activities.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!coach_mike
+**/__pycache__

@@ -422,7 +422,7 @@ async function detail(id) {
 }
 
 /* ---------- settings ---------- */
-const SECTIONS = {user: "You", connections: "Connections", equipment: "Equipment", files: "Activity files"};
+const SECTIONS = {user: "You", connections: "Connections", discord: "Discord", equipment: "Equipment", files: "Activity files"};
 const NUMBERS = [["height_cm", "Height", "cm"], ["ftp_w", "Cycling FTP", "W"], ["indoor_ftp_w", "Indoor FTP (Zwift)", "W"], ["lthr_bpm", "Threshold heart rate", "bpm"],
   ["max_hr_bpm", "Max heart rate", "bpm"], ["resting_hr_bpm", "Resting heart rate", "bpm"], ["run_threshold_pace", "Run threshold pace", "min/km"], ["swim_threshold_pace", "Swim threshold pace", "min/100 m"]];
 let P = null, CONN = null, editing = null;  // profile, connections, goal being edited (index, or "new")
@@ -454,11 +454,36 @@ const SETTINGS = {
         <div class="row" style="margin-top:14px">${iv.key_set ? `<button class="btn" id="syncBtn">Sync now</button><button class="btn quiet" data-test="intervals">Test connection</button><button class="btn danger" data-clear="intervals">Remove key</button>` : ""}</div>
         <p class="small mute" style="margin:12px 0 0">${D.synced_at ? `Last sync ${fmtFull(D.synced_at)} at ${D.synced_at.slice(11, 16)}. ` : ""}It syncs when the app starts and every 15 minutes.</p></div>
       <div class="card"><div class="head"><h3>Claude</h3>${status(cl.key_set || CONN.claude_code, cl.key_set ? "Key saved " + (cl.key_hint || "") : "Claude Code found", "Not connected")}</div>
-        <p class="mute">Not used by the dashboard. It's only for the coach, which is switched off. The coach can use Claude Code with your subscription, or an API key from platform.claude.com, which is billed separately.</p>
+        <p class="mute">Not used by the dashboard. It's for <a href="#settings/discord">Coach Mike on Discord</a>, when you want to really talk with him. He can use Claude Code with your subscription, or an API key from platform.claude.com, which is billed separately.</p>
         <div class="grid2">${field("clKey", "API key", "", {type: "password", hint: "Optional", placeholder: "sk-ant-…", attrs: 'autocomplete="off"'})}</div>
         ${cl.key_set ? `<div class="row" style="margin-top:14px"><button class="btn quiet" data-test="claude">Test connection</button><button class="btn danger" data-clear="claude">Remove key</button></div>` : ""}</div>
       <div class="card"><h3>Zwift, Strava and your scale</h3><p class="mute" style="margin:0">These connect to Intervals.icu, not to the dashboard. Zwift rides and weight then arrive here by themselves. Activities that come through Strava don't, because Strava doesn't allow it: import those under <a href="#settings/files">Activity files</a>.</p></div>
       <p class="small mute">Keys are stored only on this computer and are never shown in full.</p>`;
+  },
+  discord() {
+    const d = CONN.discord, ok = d?.state === "online";
+    if (!d) return `<div class="card"><h3>Coach Mike on Discord</h3><p class="mute">Restart Coach Mike to use this.</p></div>`;
+    const step = (n, text) => `<li class="${n}">${text}</li>`;
+    const engines = {rules: "No AI: fixed rules, free", claude_code: "Claude Code: uses your Claude subscription", api: "Claude API key: pay per use"};
+    const can = {rules: true, claude_code: CONN.claude_code, api: CONN.claude.key_set};
+    const dead = D.demo ? `<p class="mute">Connect Intervals.icu or import your files first. Coach Mike doesn't send reviews of made-up training.</p>` : "";
+    return `<div class="card" id="discordCard"><div class="head"><h3>Coach Mike on Discord</h3>${status(ok && d.linked, "Chatting with " + d.linked, {connecting: "Connecting…", error: "Not working", online: "Almost there"}[d.state] || "Not connected")}</div>
+        <p class="mute">After every session you get a review you can talk about. Text him a goal and he makes it measurable. It's a private chat: he only answers you.</p>${dead}
+        ${d.error ? `<p class="small" role="alert"><b>${esc(d.error)}</b></p>` : ""}
+        ${d.linked ? "" : `<ol class="steps">
+          ${step(d.key_set ? "done" : "", `Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord Developer Portal</a>, press <b>New Application</b> and call it Coach Mike.`)}
+          ${step(d.key_set ? "done" : "", "Go to <b>Bot</b>, press <b>Reset Token</b>, copy the token and paste it here. You don't need any of the switches on that page.")}
+          ${step("", d.invite ? `<a href="${esc(d.invite)}" target="_blank" rel="noopener">Add him to a Discord server</a> you're in. A new one with only you in it is fine.` : "Add him to a Discord server you're in. The link shows up here when the token works.")}
+          ${step("", d.code ? `In that server, click his name, choose <b>Message</b>, and send him this code: <b class="code">${esc(d.code)}</b>` : "Send him the code that shows up here.")}</ol>`}
+        <div class="grid2">${field("dcKey", "Bot token", "", {type: "password", hint: d.key_set ? "Saved " + (d.key_hint || "") : "", placeholder: d.key_set ? "Paste a new token to replace it" : "Paste the token", attrs: 'autocomplete="off"'})}</div>
+        ${d.key_set ? `<div class="row" style="margin-top:14px">${d.linked ? `<button class="btn quiet" data-unlink="1">Link someone else</button>` : ""}<button class="btn danger" data-clear="discord">Remove token</button></div>` : ""}</div>
+      <div class="card"><h3>What he sends by himself</h3>
+        ${[["reviews", "A review after every session", "Within 15 minutes of it arriving on Intervals.icu"], ["weekly", "A recap of your week", "Sunday evening"],
+           ["checkins", "A check-in when you could use a hand", "After 5 days without training, or when your load jumps"]].map(([k, l, h]) =>
+          `<label class="tick"><input type="checkbox" data-discord="${k}" ${d[k] ? "checked" : ""}><span>${l} <small class="mute">${h}</small></span></label>`).join("")}</div>
+      <div class="card"><h3>Who writes the answers</h3><p class="mute">Without AI you get reviews, goals and recaps from fixed rules. To really talk with him, pick Claude: your training summary, goals and messages are then sent to Claude.</p>
+        <label class="field" for="dcEngine">Coach<select id="dcEngine">${Object.entries(engines).map(([k, l]) => `<option value="${k}" ${k === CONN.engine ? "selected" : ""} ${can[k] ? "" : "disabled"}>${l}${can[k] ? "" : " (not set up)"}</option>`).join("")}</select></label>
+        <p class="small mute" style="margin:12px 0 0">What you write and what he answers goes through Discord, like any other chat there.</p></div>`;
   },
   equipment() {
     return `<div class="card"><h3>Equipment changes</h3><p class="mute">Marked on the charts, so a new trainer or power meter isn't mistaken for a change in fitness.</p>
@@ -493,8 +518,9 @@ async function settings() {
   if (!(P && CONN) && !await loadProfile()) return;
   $("view").innerHTML = `<h1>Settings</h1><div class="subnav">${Object.entries(SECTIONS).map(([k, l]) => `<a href="#settings/${k}" aria-current="${k === part}">${l}</a>`).join("")}</div>${SETTINGS[part]()}`;
 }
-async function saveProfile(next) {
-  const r = await api("PUT", "/api/profile", next);
+/* change: from the profile as it is now to the new one. Coach Mike can change goals from Discord too, so never save an old copy. */
+async function saveProfile(change) {
+  const r = await api("PUT", "/api/profile", change((await api("GET", "/api/profile")).profile));
   P = (await api("GET", "/api/profile")).profile;
   D = await api("GET", "/api/library");
   if (r.warnings?.length) alertLine(r.warnings.join(" "));
@@ -505,9 +531,15 @@ async function saveUser(input) {
   if (key === "name") value = text;
   else if (value && !key.endsWith("pace")) value = key.endsWith("_kg") ? +text : Math.round(+text);
   note.textContent = "Saving…";
-  try { await saveProfile({...P, athlete: {...P.athlete, [key]: value}}); note.textContent = "Saved ✓"; $("banner").hidden = true; }
+  try { await saveProfile(p => ({...p, athlete: {...p.athlete, [key]: value}})); note.textContent = "Saved ✓"; $("banner").hidden = true; }
   catch (e) { note.textContent = "Not saved"; alertLine("Not saved: " + e.message.replace(/^[\w.]+: (Value error, )?/, "")); }
 }
+/* While Discord is being set up, show each step as soon as it's done. */
+setInterval(async () => {
+  if (location.hash !== "#settings/discord" || !CONN?.discord?.key_set || CONN.discord.linked && CONN.discord.state === "online" || $("dcKey")?.value || document.hidden) return;
+  const now = await api("GET", "/api/discord").catch(() => null);
+  if (now && CONN && JSON.stringify(now) !== JSON.stringify(CONN.discord)) { CONN.discord = now; render(true); }
+}, 2500);
 async function saveConnection(body, message) {
   try { CONN = await api("PUT", "/api/settings", body); P = null; await load(); alertLine(message); }
   catch (e) { alertLine(e.message); }
@@ -519,14 +551,14 @@ async function saveGoal() {
   if (g.kind === "weight" && !g.current_kg) g.current_kg = weightNow();
   for (const k of Object.keys(g)) if (g[k] == null || g[k] === "") delete g[k];
   g.title ||= menu.label;
-  if (!g.id) {
+  await saveProfile(p => {
+    const at = p.goals.findIndex(x => x.id === g.id);
+    if (at >= 0) return {...p, goals: p.goals.with(at, g)};
     const base = (g.kind || g.title.toLowerCase()).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "goal";
     g.id = base;
-    for (let n = 2; P.goals.some(x => x.id === g.id); n++) g.id = `${base}-${n}`;
-  }
-  const goals = [...P.goals];
-  if (editing === "new") goals.push(g); else goals[editing] = g;
-  await saveProfile({...P, goals});
+    for (let n = 2; p.goals.some(x => x.id === g.id); n++) g.id = `${base}-${n}`;
+    return {...p, goals: [...p.goals, g]};
+  });
   editing = null;
 }
 
@@ -593,7 +625,7 @@ function goalForm() {
 }
 function openGoal(i) {
   editing = i;
-  draft = i === "new" ? {kind: "zwift_climb", priority: "B"} : {...P.goals[i]};
+  draft = i === "new" ? {kind: "zwift_climb", priority: "B"} : {...P.goals.find(g => g.id === D.goals[i].id)};
   fillDefaults(); showForm();
   $("goalForm").scrollIntoView({block: "nearest"});
 }
@@ -694,12 +726,13 @@ $("view").addEventListener("click", e => {
     if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Really remove?"; return; }
     saveConnection({[`clear_${b.dataset.clear}_key`]: true}, "Key removed.");
   }
+  if (b.dataset.unlink) saveConnection({discord_unlink: true}, "Unlinked. Send Coach Mike the new code from the account you want to use.");
   if (b.dataset.goal) openGoal(b.dataset.goal === "new" ? "new" : +b.dataset.goal);
   if (b.id === "goalCancel") { editing = null; render(true); }
   if (b.id === "goalSave") working(b, "Saving…", async () => { await saveGoal(); render(true); });
   if (b.dataset.goaldel) {
     if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Really delete?"; return; }
-    working(b, "Deleting…", async () => { editing = null; await saveProfile({...P, goals: P.goals.filter((_, i) => i !== +b.dataset.goaldel)}); render(true); });
+    working(b, "Deleting…", async () => { editing = null; const gone = D.goals[+b.dataset.goaldel].id; await saveProfile(p => ({...p, goals: p.goals.filter(g => g.id !== gone)})); render(true); });
   }
   if (b.dataset.unmark) saveMarkers(b, D.markers.filter((_, i) => i !== +b.dataset.unmark));
 });
@@ -713,6 +746,9 @@ $("view").addEventListener("change", e => { if (e.target.dataset.size != null) r
   if (id === "ivKey" && value) saveConnection({intervals_key: value}, "Key saved. Press Sync now to fetch your activities.");
   if (id === "clKey" && value) saveConnection({claude_key: value}, "Claude key saved.");
   if (id === "ivAthlete") saveConnection({athlete_id: value}, "Athlete ID saved.");
+  if (id === "dcKey" && value) saveConnection({discord_key: value}, "Token saved.");
+  if (id === "dcEngine") saveConnection({engine: value}, "Saved.");
+  if (e.target.dataset.discord) saveConnection({discord: {[e.target.dataset.discord]: e.target.checked}}, "Saved.");
 });
 $("view").addEventListener("input", e => { if (/^gf?_/.test(e.target.id) && e.target.tagName === "INPUT" && e.target.type !== "date") readGoal(e.target); });
 addEventListener("hashchange", () => { editing = null; arranging = picking = false; $("banner").hidden = true; render(); });
