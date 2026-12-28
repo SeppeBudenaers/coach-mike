@@ -7,6 +7,7 @@ reviewed and how they felt is kept in data/chat.json on this computer.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import traceback
@@ -15,6 +16,7 @@ from datetime import date, datetime, timedelta
 
 from . import goal_text, reviews, service
 from . import goals as goal_rules
+from . import settings as st
 from .config import Profile
 
 REVIEWED = ("ride", "run", "swim", "strength")
@@ -28,6 +30,8 @@ FELT_REPLY = {
     "easy": "Noted: that felt easy.", "good": "Noted: that felt good.", "hard": "Noted: that felt hard.",
     "toomuch": "Noted: that was too much. Take it easy until you feel like yourself again.",
     "pain": "Noted. Don't train through pain: rest it, and see a doctor or physio if it's sharp, swollen or still there in a few days."}
+CAN_DO = ("Ask me about your last session, your week, your form or your goals. Or text me a new goal, like "
+          "\"10k under 50 minutes by June\".")
 MORE = " Text me if you want to talk about it."
 
 
@@ -81,6 +85,11 @@ class Chat:
 
     def forget(self) -> None:
         self.update(messages=[], about=None)
+
+    @property
+    def ai(self) -> bool:
+        """Claude writes the answers only when that's switched on for Discord. Until then they're fixed ones."""
+        return bool(st.load().get("discord", {}).get("ai")) and self.app.engine != "rules"
 
     # --- data ----------------------------------------------------------------------
     def data(self) -> dict:
@@ -148,7 +157,7 @@ class Chat:
 
     def _write(self, task: str, facts: dict, plain) -> str:
         """Claude's words when there is one, the plain version otherwise. A review never fails because Claude does."""
-        if self.app.engine == "rules":
+        if not self.ai:
             return plain(facts)
         try:
             return getattr(self.app.coach, task)(facts) or plain(facts)
@@ -164,7 +173,7 @@ class Chat:
             felt[str(ts)] = how
             self.update(felt=dict(list(felt.items())[-300:]), about=ts)
         self.remember("athlete", f"(pressed a button) That session felt: {FELT[how]}")
-        reply = FELT_REPLY[how] + MORE
+        reply = FELT_REPLY[how] + (MORE if self.ai else "")
         self.remember("coach", reply)
         return reply
 
@@ -202,15 +211,15 @@ class Chat:
         if about:
             self.update(about=about)
         history = [{"who": m["who"], "text": m["text"]} for m in self.load().get("messages", [])[-SHOW_MESSAGES:]]
-        if self.app.engine == "rules":
-            out = self._plain_answer(text)
+        if not self.ai:
+            out = self._plain_answer(text, about)
         else:
             try:
                 data = self.data()
                 out = self._from_claude(self.app.coach.chat(self.context(data), history, text), data)
             except Exception as e:
                 traceback.print_exc()
-                out = self._plain_answer(text)
+                out = self._plain_answer(text, about)
                 if not (out.goal or out.pick_goal):
                     return Answer(f"I couldn't think of an answer just now ({str(e)[:200]}). Try again in a minute.")
         self.remember("athlete", text)
@@ -242,23 +251,45 @@ class Chat:
         out.goal = g
         return out
 
-    def _plain_answer(self, text: str) -> Answer:
-        """Answers without AI: goals, the last session, the week, or what you can ask."""
-        t = text.lower()
+    def _plain_answer(self, text: str, about: int | None = None) -> Answer:
+        """Fixed answers: goals, a session, the week, form, or what you can ask."""
+        def says(words: str) -> bool:
+            return re.search(rf"\b(?:{words})\b", text, re.I) is not None
+
+        # health first: "I want to run but my knee hurts" isn't a goal
+        if says(r"hurts?|pain\w*|injur\w+|sick|ill|fever|sore throat|pijn|ziek|geblesseerd"):
+            return Answer(FELT_REPLY["pain"].removeprefix("Noted. "))
+        if re.match(r"\s*(?:what|which|show|list|how|wat|welke|toon|hoe)\b.*\b(?:goals|doelen)\b", text, re.I):
+            return Answer(self.goal_lines())
         if goal_text.wants_goal(text):
             return self.goal_from_text(text)
-        if any(w in t for w in ("hurt", "pain", "injur", "sick", "ill ", "fever")):
-            return Answer(FELT_REPLY["pain"].removeprefix("Noted. "))
-        if any(w in t for w in ("review", "session", "workout", "my ride", "my run", "my swim", "last ride", "last run", "last swim")):
-            r = self.review()
+        if says("goals?|doel(?:en)?"):
+            return Answer(self.goal_lines())
+        if says("week"):
+            return Answer(reviews.plain_week(self.week_facts()))
+        if says(r"tomorrow|intervals|rest|recover\w*|tired|fresh|form|fitness|fatigue|status|moe|morgen"):
+            return Answer(self.status())
+        if about or says("reviews?|sessions?|workouts?|training|(?:my|last) (?:ride|run|swim|race)|how did i do"):
+            data = self.data()
+            r = self.review(self.find(data, about) if about else None, data)
             if r:
                 return Answer(f"**{r.facts['session']['name']}**, {r.facts['session']['start']}\n{r.text}")
-        if "week" in t:
-            return Answer(reviews.plain_week(self.week_facts()))
-        if any(w in t for w in ("form", "fit", "tired", "fresh", "status")):
-            return Answer(self.status())
-        return Answer("I'm running without AI, so I can't really chat. I can review your last session, sum up your week, show your form, "
-                      "or set a goal: type something like \"10k under 50 minutes by June\". To chat, pick Claude under Settings > Discord.")
+            return Answer("I don't see any sessions yet.")
+        if says("thanks?|thank you|thx|bedankt|merci"):
+            return Answer("Anytime! 💪")
+        if says("hi|hello|hey|hallo|hoi|good (?:morning|evening|afternoon)"):
+            return Answer("Hey! " + CAN_DO)
+        return Answer("I only know fixed answers for now, so I didn't get that. " + CAN_DO)
+
+    def goal_lines(self) -> str:
+        data, goals = self.data(), self.goals()
+        if not goals:
+            return "You have no goals yet. Text me one, like \"10k under 50 minutes by June\", or send `/goal`."
+        out = []
+        for g in goals:
+            p = self.evaluate(g, data)["progress"]
+            out.append(f"- {g['title']}" + (f": {int(p * 100)}%" if p is not None else ""))
+        return "Your goals:\n" + "\n".join(out) + "\nSend `/goals` to change them."
 
     # --- goals ---------------------------------------------------------------------------
     def goal_from_text(self, text: str) -> Answer:

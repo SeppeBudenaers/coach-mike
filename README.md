@@ -93,7 +93,7 @@ on the experimental coach, your training summary, goals and messages are sent to
 To set it up, open **Settings > Discord** and follow the four steps there. It takes about five minutes. Coach Mike is your own bot: he
 only talks in private messages, and only with the account that sent him your code.
 
-The reviews, goals and recaps work without AI. To really talk with him, pick Claude Code (your Claude subscription) or a Claude API key
+He starts with fixed answers, without AI: reviews, goals, recaps and common questions. To really talk with him, pick Claude Code (your Claude subscription) or a Claude API key
 under **Who writes the answers**. He answers while Coach Mike is running, so for a coach that's always there,
 [run it on a server](#run-it-on-a-server).
 

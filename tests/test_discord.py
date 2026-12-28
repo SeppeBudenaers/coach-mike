@@ -38,6 +38,7 @@ class FakeClaude:
 def use(monkeypatch, claude: FakeClaude) -> FakeClaude:
     monkeypatch.setattr(App, "engine", "api")
     monkeypatch.setattr(App, "coach", claude)
+    st.save({**st.load(), "discord": {**st.load().get("discord", {}), "ai": True}})
     return claude
 
 
@@ -237,7 +238,9 @@ def test_long_answers_are_split():
 def test_answers_without_ai(app):
     add_session()
     for text, expected in (("how was my last workout", "Zwift - Race"), ("how is my week", "session"), ("am I tired?", "Fitness"),
-                           ("tell me a joke", "without AI"), ("my knee hurts", "doctor")):
+                           ("tell me a joke", "fixed answers"), ("my knee hurts", "doctor"),
+                           ("I want to run but my knee hurts", "doctor"), ("will I be faster?", "fixed answers"), ("thanks!", "Anytime"),
+                           ("hey mike", "Ask me about"), ("what are my goals", "no goals yet"), ("can I do intervals tomorrow?", "Fitness")):
         assert expected in app.chat.answer(text).text, text
     assert app.chat.answer("10k under 50 minutes").goal["time_s"] == 3000
     assert app.chat.answer("I ran 10k today, legs are dead").goal is None
@@ -480,3 +483,18 @@ def test_the_load_ratio_is_explained_in_words(app):
         return _form({"days": {"start": "2027-01-01", "load": [1], "fitness": [40], "fatigue": [38], "acwr": [ratio]}}).get("last_7_days_compared_with_last_4_weeks")
     assert [words(r) for r in (0.73, 1.0, 1.4, 1.8, None)] == [
         "less training than usual", "about as much as usual", "more than usual", "far more than usual, be careful", None]
+
+
+def test_fixed_answers_until_ai_is_switched_on(app, monkeypatch):
+    claude = use(monkeypatch, FakeClaude())
+    app.discord = Runner(app)
+    assert app.put_settings({"discord": {"ai": False}})["discord"]["ai"] is False
+    assert "fixed answers" in app.chat.answer("tell me a joke").text and "This week so far" in app.chat.review().text and claude.asked == []
+    assert app.put_settings({"discord": {"ai": True}})["discord"]["ai"] is True
+    assert app.chat.answer("tell me a joke").text == "Nice work."
+
+
+def test_replying_to_an_older_card_is_about_that_session(app):
+    race = add_session("Zwift - Race", 4)
+    add_session("Easy run", 1)
+    assert "Zwift - Race" in app.chat.answer("explain", about=race).text and "Easy run" in app.chat.answer("my last session?").text

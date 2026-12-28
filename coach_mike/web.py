@@ -670,7 +670,7 @@ class App:
             self.discord.restart()
         if body.get("discord_unlink"):
             self.discord.unlink()
-        wants = {k: bool(v) for k, v in (body.get("discord") or {}).items() if k in ("reviews", "weekly", "checkins")}
+        wants = {k: bool(v) for k, v in (body.get("discord") or {}).items() if k in ("reviews", "weekly", "checkins", "ai")}
         if wants:
             self.discord.configure(**wants)
 

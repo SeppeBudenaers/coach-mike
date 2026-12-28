@@ -22,7 +22,7 @@ from .discord_views import FeltButton, GoalsView, GoalView, RemoveView, felt_vie
 
 RETRY = 60  # seconds between attempts when Discord can't be reached
 HELLO = ("Hi {name}, I'm Coach Mike! 👋 From now on this is our private chat.\n\n"
-         "After every session I'll send you a review, and we can talk about it. You can also just text me a goal, like "
+         "After every session I'll send you a review. You can ask me about your session, week or form, or text me a goal, like "
          "\"I want to run 10K under 50 minutes by June\".\n\n{help}")
 HELP = ("`/goal` set a goal, from menus or in your own words\n`/goals` see, change or remove your goals\n`/review` your last session\n"
         "`/week` your week so far\n`/status` how fresh you are\n`/forget` clear our conversation")
@@ -293,7 +293,7 @@ class Runner:
         return {"key_set": bool(token), "key_hint": st.hint(token), "state": self.state, "error": self.error, "bot": self.name,
                 "invite": self.invite, "linked": c.get("owner_name") if c.get("owner") else None,
                 "code": self.code if self.state == "online" and not c.get("owner") else None,
-                **{k: c.get(k, True) for k in ("reviews", "weekly", "checkins")}}
+                **{k: c.get(k, True) for k in ("reviews", "weekly", "checkins")}, "ai": bool(c.get("ai"))}
 
     # called by the bot
     def online(self, bot: CoachBot) -> None:

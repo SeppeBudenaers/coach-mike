@@ -464,11 +464,11 @@ const SETTINGS = {
     const d = CONN.discord, ok = d?.state === "online";
     if (!d) return `<div class="card"><h3>Coach Mike on Discord</h3><p class="mute">Restart Coach Mike to use this.</p></div>`;
     const step = (n, text) => `<li class="${n}">${text}</li>`;
-    const engines = {rules: "No AI: fixed rules, free", claude_code: "Claude Code: uses your Claude subscription", api: "Claude API key: pay per use"};
+    const engines = {rules: "Fixed answers: no AI, free", claude_code: "Claude Code: uses your Claude subscription", api: "Claude API key: pay per use"};
     const can = {rules: true, claude_code: CONN.claude_code, api: CONN.claude.key_set};
     const dead = D.demo ? `<p class="mute">Connect Intervals.icu or import your files first. Coach Mike doesn't send reviews of made-up training.</p>` : "";
     return `<div class="card" id="discordCard"><div class="head"><h3>Coach Mike on Discord</h3>${status(ok && d.linked, "Chatting with " + d.linked, {connecting: "Connecting…", error: "Not working", online: "Almost there"}[d.state] || "Not connected")}</div>
-        <p class="mute">After every session you get a review you can talk about. Text him a goal and he makes it measurable. It's a private chat: he only answers you.</p>${dead}
+        <p class="mute">You get a review after every session. Text him a goal and he makes it measurable. It's a private chat: he only answers you.</p>${dead}
         ${d.error ? `<p class="small" role="alert"><b>${esc(d.error)}</b></p>` : ""}
         ${d.linked ? "" : `<ol class="steps">
           ${step(d.key_set ? "done" : "", `Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord Developer Portal</a>, press <b>New Application</b> and call it Coach Mike.`)}
@@ -481,8 +481,8 @@ const SETTINGS = {
         ${[["reviews", "A review after every session", "Within 15 minutes of it arriving on Intervals.icu"], ["weekly", "A recap of your week", "Sunday evening"],
            ["checkins", "A check-in when you could use a hand", "After 5 days without training, or when your load jumps"]].map(([k, l, h]) =>
           `<label class="tick"><input type="checkbox" data-discord="${k}" ${d[k] ? "checked" : ""}><span>${l} <small class="mute">${h}</small></span></label>`).join("")}</div>
-      <div class="card"><h3>Who writes the answers</h3><p class="mute">Without AI you get reviews, goals and recaps from fixed rules. To really talk with him, pick Claude: your training summary, goals and messages are then sent to Claude.</p>
-        <label class="field" for="dcEngine">Coach<select id="dcEngine">${Object.entries(engines).map(([k, l]) => `<option value="${k}" ${k === CONN.engine ? "selected" : ""} ${can[k] ? "" : "disabled"}>${l}${can[k] ? "" : " (not set up)"}</option>`).join("")}</select></label>
+      <div class="card"><h3>Who writes the answers</h3><p class="mute">With fixed answers you get reviews, goals, recaps and answers to common questions. To really talk with him, pick Claude: your training summary, goals and messages are then sent to Claude.</p>
+        <label class="field" for="dcEngine">Coach<select id="dcEngine">${Object.entries(engines).map(([k, l]) => `<option value="${k}" ${k === (d.ai ? CONN.engine : "rules") ? "selected" : ""} ${can[k] ? "" : "disabled"}>${l}${can[k] ? "" : " (not set up)"}</option>`).join("")}</select></label>
         <p class="small mute" style="margin:12px 0 0">What you write and what he answers goes through Discord, like any other chat there.</p></div>`;
   },
   equipment() {
@@ -747,7 +747,7 @@ $("view").addEventListener("change", e => { if (e.target.dataset.size != null) r
   if (id === "clKey" && value) saveConnection({claude_key: value}, "Claude key saved.");
   if (id === "ivAthlete") saveConnection({athlete_id: value}, "Athlete ID saved.");
   if (id === "dcKey" && value) saveConnection({discord_key: value}, "Token saved.");
-  if (id === "dcEngine") saveConnection({engine: value}, "Saved.");
+  if (id === "dcEngine") saveConnection(value === "rules" ? {discord: {ai: false}} : {engine: value, discord: {ai: true}}, "Saved.");
   if (e.target.dataset.discord) saveConnection({discord: {[e.target.dataset.discord]: e.target.checked}}, "Saved.");
 });
 $("view").addEventListener("input", e => { if (/^gf?_/.test(e.target.id) && e.target.tagName === "INPUT" && e.target.type !== "date") readGoal(e.target); });
