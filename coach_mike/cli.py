@@ -110,6 +110,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--demo", action="store_true", help="always use made-up data (otherwise: the choice in Settings)")
     p.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
+    p = sub.add_parser("import", help="add FIT files (folders, zips or files) to your activity library")
+    p.add_argument("paths", nargs="+")
+    sub.add_parser("sync", help="fetch new activities from Intervals.icu into the library (read-only there)")
     args = ap.parse_args(argv)
 
     if args.cmd == "serve":
@@ -117,8 +120,20 @@ def main(argv: list[str] | None = None) -> None:
 
         serve(args.profile, port=args.port, demo=True if args.demo else None, open_browser=not args.no_browser)
         return
+    if args.cmd == "import":
+        from . import library
+
+        r = library.import_paths(args.paths)
+        print(f"{r['files']} files: {r['new']} new, {r['duplicate']} already there, {len(r['failed'])} unreadable.")
+        return
     profile = load_profile(args.profile)
     ic = IntervalsClient(profile.api_key(), profile.intervals.athlete_id)
+    if args.cmd == "sync":
+        from . import library
+
+        r = library.sync(ic)
+        print(f"Added {r['new']} activities ({r['remote']} on Intervals.icu).")
+        return
     {"status": cmd_status, "plan": cmd_plan, "push": cmd_push, "today": cmd_today}[args.cmd](args, profile, ic)
 
 

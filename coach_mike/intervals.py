@@ -6,6 +6,7 @@ means the athlete that owns the key. Docs: https://intervals.icu/api/v1/docs
 
 from __future__ import annotations
 
+import gzip
 from datetime import date
 from typing import Any
 
@@ -58,6 +59,15 @@ class IntervalsClient:
 
     def wellness(self, oldest: date, newest: date) -> list[dict]:
         return self._req("GET", "/wellness", params={"oldest": oldest.isoformat(), "newest": newest.isoformat()}) or []
+
+    def activity_file(self, activity_id: str) -> bytes | None:
+        """The file an activity was uploaded as (unzipped), or None if Intervals.icu won't share it."""
+        r = self.s.request("GET", f"{BASE}/activity/{activity_id}/file", timeout=60)
+        if r.status_code == 429:
+            raise IntervalsError(f"Intervals.icu rate limit hit; retry after {r.headers.get('Retry-After', '?')}s.")
+        if not r.ok or not r.content:
+            return None
+        return gzip.decompress(r.content) if r.content[:2] == b"\x1f\x8b" else r.content
 
     def events(self, oldest: date, newest: date, category: str | None = None) -> list[dict]:
         params = {"oldest": oldest.isoformat(), "newest": newest.isoformat()}

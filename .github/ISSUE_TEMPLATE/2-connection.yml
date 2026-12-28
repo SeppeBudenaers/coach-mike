@@ -1,0 +1,35 @@
+name: 🔌 Connect my app or device
+description: Ask for a watch, bike computer, trainer, scale, app or file type to work with Coach Mike.
+title: "Connect: "
+labels: [enhancement]
+body:
+  - type: input
+    id: what
+    attributes:
+      label: Which app or device?
+      placeholder: "Wahoo ELEMNT, Coros, TrainerRoad, MyWhoosh, Withings scale…"
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: What should come in or go out?
+      placeholder: "My rides with power should come in. Planned workouts should go to the device."
+    validations:
+      required: true
+  - type: dropdown
+    id: intervals
+    attributes:
+      label: Does it already sync with Intervals.icu?
+      description: Coach Mike reads from Intervals.icu, so what arrives there usually works already. Activities that get there through Strava don't.
+      options:
+        - I don't know
+        - "Yes, directly"
+        - "Yes, through Strava"
+        - "No"
+        - I don't use Intervals.icu
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything that helps
+      description: A link to its API or export page, or what kind of files it exports. Activity files contain your location and heart rate, so don't attach any you wouldn't make public.

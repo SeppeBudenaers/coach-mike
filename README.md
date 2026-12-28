@@ -1,40 +1,98 @@
+<div align="center">
+
+<img src="coach_mike/static/logo.png" width="130" alt="Coach Mike, a coral monster with striped horns and a sweatband">
+
 # Coach Mike
 
-A self-hosted AI endurance coach for cycling, running, swimming and triathlon. It reads your training from
-[Intervals.icu](https://intervals.icu), plans your week with Claude, checks the plan against safety rules in code,
-and puts the workouts on your Intervals.icu calendar (from where they can reach Zwift and your watch).
+**Pick a goal, see what it takes, and follow your training towards it.**
 
-Everything personal (goals, availability, weight) lives in a profile file on your own machine, so anyone can run it.
+A free, open-source training dashboard for cycling, running, swimming and triathlon. It runs on your own computer.
 
-The pitch page is in [docs/index.html](docs/index.html).
+[Try it](#try-it) · [What's next](#whats-next) · [Tell me what I missed](https://github.com/SeppeBudenaers/coach-mike/issues/new/choose)
 
-## Status: phase 2
+</div>
 
-| Phase | What | Status |
-|---|---|---|
-| 1 | Intervals.icu link, goals, weekly plan to your calendar, daily message, local web app | **done** |
-| 2 | Sync loop, unplanned activity detection, re-planning, Discord bot | sync and re-planning **done**, Discord next |
-| 3 | Zwift events and racing score, race swaps | |
-| 4 | Event finder with drive radius, XP, quests, dashboard | |
-| 5 | Run and swim plans in depth, brick sessions, triathlon periodisation | |
+![The overview page: hours per sport, fitness, fatigue, form and goals](docs/images/overview.png)
 
-## Get started (no code needed)
+> [!NOTE]
+> This is an early version. The dashboard and goals work today. The AI coach that plans your training, and texting
+> with it on Discord, are [still being built](#whats-next).
+
+## I'd love your feedback
+
+I build this around my own training, so there are things I miss because I don't use them or never thought of them.
+Please [open an issue](https://github.com/SeppeBudenaers/coach-mike/issues/new/choose). One sentence is enough:
+
+- 💡 **Something you missed:** a sport, a goal, a chart, the way you train
+- 🔌 **Connect my app or device:** a watch, bike computer, trainer, scale or app you want it to work with
+- 🐛 **Something's broken:** it crashes, or a number looks wrong
+
+You need a free GitHub account for this. Want to change the code yourself? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## What it does
+
+- **Goals:** pick one from the menus (Zwift, cycling, running, swimming, triathlon, health) and see what it takes, such as
+  the watts a sub-60 Alpe du Zwift needs at your weight
+- **Overview:** hours per sport, fitness, fatigue, form and acute to chronic workload ratio (ACWR)
+- **Swim, Bike, Run:** volume, pace, power curves for any period, FTP history, rider profile, records, heart rate at the
+  same power, time in zones, aerobic drift
+- **Triathlon:** how your training compares with a sprint, Olympic, 70.3 or full distance
+- **Activities:** every session in detail, with power, heart rate, cadence and altitude
+- **Your own layout:** move, resize, add and remove widgets with **Edit layout**
+
+| Goals | Bike |
+| --- | --- |
+| ![Goals with what each one takes and where you are now](docs/images/goals.png) | ![Bike page with a power curve](docs/images/bike.png) |
+
+The screenshots show made-up demo data.
+
+## Try it
+
+You don't need an account or a key: it starts with a made-up year of training.
 
 1. Install [Python 3.10 or newer](https://www.python.org/downloads/). On Windows, tick **Add python.exe to PATH**.
-2. Download this project: the green **Code** button on GitHub > **Download ZIP**, then unzip it.
-3. Double-click **Start Coach Mike.bat** (Windows) or **start-coach-mike.command** (Mac).
-   The first start takes about a minute to set things up. Coach Mike then opens in your browser.
-4. Everything else happens in the app, under **Settings**:
-   - **Connections:** paste your Intervals.icu API key (intervals.icu > Settings > Developer Settings) and your
-     Claude API key ([platform.claude.com](https://platform.claude.com) > API keys), test them, and switch from
-     demo data to your own.
-   - **About you:** name, language and notes, plus your numbers (weight, height, FTP, heart rates, threshold
-     paces). These are filled in from Intervals.icu; type a value only to override it.
-   - **Training time:** which sports, and how many minutes you can train each day.
-   - **Coach:** the coach engine, calendar management, and which Claude model does which job.
-   - Goals are on the **Goals** page.
+2. [Download Coach Mike](https://github.com/SeppeBudenaers/coach-mike/archive/refs/heads/main.zip) and unzip it.
+3. Start it. The first start takes about a minute to set things up, then it opens in your browser.
+   - **Windows:** double-click **Start Coach Mike.bat**. If Windows warns about an unknown app, choose **More info** >
+     **Run anyway**.
+   - **Mac:** double-click **start-coach-mike.command**. If macOS blocks it, allow it under **System Settings** >
+     **Privacy & Security**.
+   - **Linux:** run `./start-coach-mike.command` in a terminal.
 
-Settings save themselves as you change them.
+Close the window it opened to stop Coach Mike.
+
+### Use your own training
+
+The demo data disappears as soon as you do one of these under **Settings**:
+
+- **Connections:** paste your [Intervals.icu](https://intervals.icu) API key (on Intervals.icu: Settings > Developer
+  Settings). Intervals.icu is free and connects to Garmin, Wahoo, Zwift and others.
+- **Activity files:** import FIT files, a folder or an export zip from Garmin, Zwift or Intervals.icu.
+
+Activities that reach Intervals.icu through Strava can't be read, because Strava doesn't allow it. Link your watch and
+Zwift to Intervals.icu directly, or import the files.
+
+### Your data stays with you
+
+Coach Mike runs at `http://127.0.0.1:8765`, which only your own computer can open. Your activities (`data/`), profile
+(`profiles/me.json`) and keys (`.env`) stay in the Coach Mike folder and Git ignores them. The dashboard only reads from
+Intervals.icu. If you switch on the experimental coach with Claude, your training summary and goals are sent to Claude to
+make the plan.
+
+## What's next
+
+- [x] Training dashboard for swim, bike, run and triathlon
+- [x] Goals that show what they take
+- [ ] AI coach in the app: plans your sessions towards your goals and adapts when life gets in the way
+- [ ] Text your coach on Discord about how training went, and have it check in when you could use a hand
+- [ ] More connections: [ask for yours](https://github.com/SeppeBudenaers/coach-mike/issues/new?template=2-connection.yml)
+
+<details>
+<summary><b>The experimental AI coach</b> (switched off by default)</summary>
+
+An early version of the coach is in the code and tested, but the app doesn't show it. The command line (`coach-mike plan`)
+works, and `"coaching": true` in `data/settings.json` brings back the background planner. Its settings are on
+`http://127.0.0.1:8765/manage.html`. It can change your Intervals.icu calendar, so read this first.
 
 ### Coach engine
 
@@ -58,23 +116,40 @@ Turn this on under **Settings → Coach** and Coach Mike runs your calendar whil
 
 Demo mode has its own separate state, so trying things in demo never touches your real calendar.
 
-Until you connect Intervals.icu, the app runs on made-up demo data with a rule-based coach, so you can try
-everything for free.
+### How it keeps you safe
 
-Link Zwift and your watch to Intervals.icu directly: activities that arrive there through Strava can't be read
-through its API.
+Claude proposes a plan; code decides whether it's acceptable (`coach_mike/rules.py`). A plan is rejected when it:
 
-The app runs only on your own computer at `http://127.0.0.1:8765`; nothing else can open it. Your keys are kept in
-the `.env` file in the Coach Mike folder and your settings in `profiles/me.json`; neither is ever uploaded.
-Close the window to stop Coach Mike. Starting it twice just opens the copy that's already running.
+- puts training on a rest day or over the minutes you have that day, or over your weekly hours
+- has more than 3 hard days, or two hard days in a row
+- spends more than 20% of the time at threshold or above
+- raises weekly training load more than 10% above your recent 4-week average
+- uses a sport you didn't enable or a goal that doesn't exist
 
-## In the app
+If the first plan breaks a rule, Claude gets the exact problems and one chance to fix them. If it still fails, nothing
+is pushed. Weight goals are planned at 0.3-0.5 kg a week at most, and a target below a BMI of 18.5 gets a warning.
 
-- **Home:** fitness, fatigue, form and weight, today's message, the next 7 days on your calendar
-- **Plan:** plan the coming days, see every workout as a chart, check it against the safety rules, send it to Intervals.icu
-- **Goals:** add, edit and delete goals
-- **Training:** the last 6 weeks by sport and your last 7 days
-- **Settings:** connections, about you and your numbers, training time, coach
+Coach Mike is not a doctor. For pain, illness or injury, see a professional.
+
+### Cost
+
+`status` is free. `plan` and `today` call Claude. With the default model (Claude Opus 5.5), expect roughly
+$0.10-0.40 per weekly plan and about $0.05 per daily message, so about $3-5 a month with daily use. These are
+estimates; the Claude Console shows your real usage. Change the models per task in your
+profile (`models.plan`, `models.daily`), for example to `claude-sonnet-5-5` to lower that further.
+
+The requests use Anthropic's server-side refusal fallback (`fallbacks: "default"`), which lets another model finish
+the request if the first one declines it.
+
+### Notes and limits
+
+- Workout text for rides (`- 10m 60%`, `3x` repeats) follows the format Intervals.icu documents. The heart-rate
+  (`% LTHR`) and pace (`% Pace`) suffixes for runs and swims follow the same pattern; check the first ones on your
+  calendar after pushing.
+- Training load per workout is an estimate (hours x intensity² x 100).
+- Intervals.icu allows 5,000 API calls a day per key; Coach Mike uses a handful per command.
+
+</details>
 
 ## For developers
 
@@ -92,6 +167,8 @@ Profiles are JSON; [profiles/profile.schema.json](profiles/profile.schema.json),
 ### The command line
 
 ```powershell
+coach-mike import export.zip   # add FIT files (files, folders or zips) to your library
+coach-mike sync               # fetch new activities from Intervals.icu
 coach-mike status             # fitness, fatigue, last 7 days, goals, what's planned (free, no AI)
 coach-mike plan               # plan next Monday to Sunday; shows it, sends nothing
 coach-mike plan --push        # same, and puts the workouts on your Intervals.icu calendar
@@ -103,47 +180,9 @@ coach-mike today              # today's message from Coach Mike
 Pushing a plan first removes workouts Coach Mike created earlier in that window. Anything you added yourself, and
 anything other apps created, is left alone.
 
-## How it keeps you safe
-
-Claude proposes a plan; code decides whether it's acceptable (`coach_mike/rules.py`). A plan is rejected when it:
-
-- puts training on a rest day or over the minutes you have that day, or over your weekly hours
-- has more than 3 hard days, or two hard days in a row
-- spends more than 20% of the time at threshold or above
-- raises weekly training load more than 10% above your recent 4-week average
-- uses a sport you didn't enable or a goal that doesn't exist
-
-If the first plan breaks a rule, Claude gets the exact problems and one chance to fix them. If it still fails, nothing
-is pushed. Weight goals are planned at 0.3-0.5 kg a week at most, and a target below a BMI of 18.5 gets a warning.
-
-Coach Mike is not a doctor. For pain, illness or injury, see a professional.
-
-## Cost
-
-`status` is free. `plan` and `today` call Claude. With the default model (Claude Opus 5.5), expect roughly
-$0.10-0.40 per weekly plan and about $0.05 per daily message, so about $3-5 a month with daily use. These are
-estimates; the Claude Console shows your real usage. Change the models per task in your
-profile (`models.plan`, `models.daily`), for example to `claude-sonnet-5-5` to lower that further.
-
-The requests use Anthropic's server-side refusal fallback (`fallbacks: "default"`), which lets another model finish
-the request if the first one declines it.
-
-## Notes and limits
-
-- Workout text for rides (`- 10m 60%`, `3x` repeats) follows the format Intervals.icu documents. The heart-rate
-  (`% LTHR`) and pace (`% Pace`) suffixes for runs and swims follow the same pattern; check the first ones on your
-  calendar after pushing.
-- Training load per workout is an estimate (hours x intensity² x 100).
-- Intervals.icu allows 5,000 API calls a day per key; Coach Mike uses a handful per command.
-
-## Development
-
-```powershell
-pytest
-```
-
 Tests use fake Intervals.icu and Claude clients, so they need no keys and cost nothing.
 
 ## License
 
-MIT
+[MIT](LICENSE). Coach Mike isn't affiliated with Intervals.icu, Zwift, Strava, Garmin or Discord, and it isn't a doctor: for pain,
+illness or injury, see a professional.

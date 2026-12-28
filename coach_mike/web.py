@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import socket
 import threading
 import time
@@ -16,7 +17,9 @@ from urllib.parse import parse_qsl
 import requests
 from pydantic import ValidationError
 
-from . import service, sync
+from . import demo_library
+from . import goals as goal_rules
+from . import library, service, sync
 from . import settings as st
 from .coach import find_claude_code
 from .config import Profile, default_profile_path, load_profile
@@ -25,6 +28,8 @@ from .rules import check_plan
 from .workouts import WeekPlan
 
 STATIC = Path(__file__).parent / "static"
+LAYOUT_PAGES = ("overview", "swim", "bike", "run", "triathlon")
+WIDGET_SIZES = ("fifth", "quarter", "third", "half", "wide", "full")
 SYNC_EVERY = timedelta(minutes=15)  # how often to look for new activities
 EXAMPLE = Path("profiles/example.json")
 STARTER = {
@@ -392,6 +397,85 @@ class App:
             s["stale"] = datetime.now().isoformat(timespec="seconds")
             self._msave(s)
 
+    # --- the visualizer -------------------------------------------------------
+    @property
+    def demo_data(self) -> bool:
+        """The dashboard shows a made-up year until you connect Intervals.icu or import a file, and with --demo."""
+        return bool(self.forced_demo) or (library.empty() and not st.get_key(self.profile.intervals.api_key_env))
+
+    def get_library(self, _body) -> dict:
+        demo = self.demo_data
+        athlete = self.profile.athlete.model_dump(exclude_none=True)
+        out = library.dataset(athlete, demo=demo)
+        if not out["numbers"].get("weight_kg"):  # fall back to the weight goal's starting weight
+            out["numbers"]["weight_kg"] = next(
+                (g.current_kg for g in self.profile.goals if g.type == "body_weight" and g.current_kg), None)
+        out["intervals_numbers"] = dict(demo_library.NUMBERS) if demo else library.remote_numbers()
+        self.data = out  # goal previews use the same numbers
+        goals = [g.model_dump() for g in self.profile.goals]
+        out.update(demo=demo, athlete=self.profile.athlete.name, goal_menu=goal_rules.catalogue(),
+                   goals=[{**g, "info": goal_rules.evaluate(g, out, goals)} for g in goals],
+                   markers=st.load().get("markers", []), layout=st.load().get("layout", {}),
+                   connected=bool(st.get_key(self.profile.intervals.api_key_env)))
+        return out
+
+    def post_goal(self, body) -> dict:
+        """What a goal would take, before saving it."""
+        if not getattr(self, "data", None):
+            self.get_library({})
+        goal = goal_rules.tidy(body)
+        others = [g.model_dump() for g in self.profile.goals if g.id != goal.get("id")]
+        return goal_rules.evaluate(goal, self.data, [goal, *others])
+
+    def get_activity(self, body) -> dict:
+        aid = str(body.get("id", ""))
+        return demo_library.activity(aid) if self.demo_data else library.activity(aid)
+
+    def post_import(self, body) -> dict:
+        path = str(body.get("path", "")).strip()
+        if not path:
+            raise ValueError("Paste the path of a folder, zip or FIT file.")
+        return library.import_paths([path])
+
+    def post_sync(self, _body) -> dict:
+        from .intervals import IntervalsClient
+
+        key = st.get_key(self.profile.intervals.api_key_env)
+        if not key:
+            raise ValueError("Connect Intervals.icu first: Settings.")
+        return library.sync(IntervalsClient(key, self.profile.intervals.athlete_id))
+
+    def put_layout(self, body) -> dict:
+        """Your own arrangement of a dashboard page: [widget, width] pairs, or none for the standard one."""
+        page, items = body.get("page"), body.get("items")
+        if page not in LAYOUT_PAGES:
+            raise ValueError("Unknown page.")
+        s = st.load()
+        layout = s.get("layout", {})
+        if items is None:
+            layout.pop(page, None)
+        else:
+            if not isinstance(items, list) or len(items) > 100 or not all(
+                    isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)
+                    and re.fullmatch(r"[a-z]+\.[a-z]+", x[0]) and x[1] in WIDGET_SIZES for x in items):
+                raise ValueError("That layout can't be read.")
+            layout[page] = list({x[0]: x for x in items}.values())  # each widget once
+        s["layout"] = layout
+        st.save(s)
+        return {"layout": layout}
+
+    def put_markers(self, body) -> dict:
+        """Dates to mark on the charts, such as a new trainer or power meter."""
+        out = []
+        for m in body.get("markers", []):
+            label = str(m.get("label", "")).strip()[:40]
+            if label:
+                out.append({"date": date.fromisoformat(str(m.get("date"))).isoformat(), "label": label})
+        s = st.load()
+        s["markers"] = sorted(out, key=lambda m: m["date"])
+        st.save(s)
+        return {"markers": s["markers"]}
+
     # --- data ----------------------------------------------------------------
     def get_status(self, _body) -> dict:
         base = {"demo": self.demo, "athlete": self.profile.athlete.name, "plan_model": self.profile.models.plan,
@@ -590,6 +674,13 @@ class App:
 
 
 ROUTES = {
+    ("GET", "/api/library"): App.get_library,
+    ("GET", "/api/activity"): App.get_activity,
+    ("POST", "/api/goal"): App.post_goal,
+    ("POST", "/api/import"): App.post_import,
+    ("POST", "/api/sync"): App.post_sync,
+    ("PUT", "/api/markers"): App.put_markers,
+    ("PUT", "/api/layout"): App.put_layout,
     ("GET", "/api/status"): App.get_status,
     ("GET", "/api/profile"): App.get_profile,
     ("GET", "/api/history"): App.get_history,
@@ -611,7 +702,8 @@ ROUTES = {
     ("POST", "/api/test/claude"): App.post_test_claude,
 }
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+         ".png": "image/png", ".webp": "image/webp"}
 
 
 def make_handler(app: App, port: int):
@@ -714,13 +806,23 @@ def serve(profile_path: str | None, port: int = 8765, demo: bool | None = None, 
     if open_browser:
         threading.Timer(0.5, webbrowser.open, [url]).start()
 
-    def keep_planned():  # Coach Mike's background job: keeps the calendar planned while the app runs
+    def background():
         time.sleep(5)
+        synced = None
         while True:
-            app.tick()
+            # Coaching (planning and calendar management) is off unless switched on in data/settings.json.
+            if st.load().get("coaching"):
+                app.tick()
+            if not app.forced_demo and st.get_key(app.profile.intervals.api_key_env):
+                if not synced or datetime.now() - synced >= SYNC_EVERY:
+                    synced = datetime.now()
+                    try:
+                        app.post_sync({})  # new activities from Intervals.icu (read-only)
+                    except Exception as e:
+                        print(f"Couldn't sync with Intervals.icu: {e}")
             time.sleep(60)
 
-    threading.Thread(target=keep_planned, daemon=True).start()
+    threading.Thread(target=background, daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -1,0 +1,34 @@
+name: 💡 Something you missed
+description: A sport, goal, chart, habit or piece of gear Coach Mike doesn't think of. Rough ideas are fine.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        I build this around my own training, so I miss things I don't use or never thought about. That's what this form is for.
+        One sentence is enough. You don't need to have tried the app.
+  - type: textarea
+    id: missing
+    attributes:
+      label: What's missing?
+      placeholder: "I train for ultras, and nothing here looks at back-to-back long runs."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: How would you use it?
+      description: What you do now, or which app already does this well.
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      multiple: true
+      options:
+        - Goals (events, race categories, lifestyle)
+        - Dashboard and charts
+        - Training plans and the AI coach
+        - Chatting with the coach on Discord
+        - A sport that isn't covered
+        - Setup and installing
+        - Something else

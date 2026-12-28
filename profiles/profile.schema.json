@@ -148,6 +148,21 @@
           "default": null,
           "description": "Swim threshold pace per 100 m, like 2:05",
           "title": "Swim Threshold Pace"
+        },
+        "zwift_score": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Zwift Racing Score, from zwift.com/racing/me",
+          "title": "Zwift Score"
         }
       },
       "required": [
@@ -290,6 +305,19 @@
           "default": null,
           "description": "body_weight goals: target weight",
           "title": "Target Kg"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Goals picked from the menus: the kind, see KINDS in coach_mike/goals.py. Its title, type and sport are then filled in for you",
+          "title": "Kind"
         }
       },
       "required": [

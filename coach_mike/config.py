@@ -13,6 +13,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from . import goals as goal_rules
+
 Sport = Literal["ride", "run", "swim", "strength"]
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
@@ -38,6 +40,8 @@ class Athlete(BaseModel):
     resting_hr_bpm: int | None = Field(default=None, description="Resting heart rate; empty = from Intervals.icu")
     run_threshold_pace: str | None = Field(default=None, description="Run threshold pace per km, like 5:30")
     swim_threshold_pace: str | None = Field(default=None, description="Swim threshold pace per 100 m, like 2:05")
+
+    zwift_score: int | None = Field(default=None, ge=0, le=1000, description="Zwift Racing Score, from zwift.com/racing/me")
 
     @field_validator("run_threshold_pace", "swim_threshold_pace")
     @classmethod
@@ -88,6 +92,13 @@ class Goal(BaseModel):
     date: str | None = Field(default=None, description="Target date, month or season, free form")
     current_kg: float | None = Field(default=None, description="body_weight goals: weight now")
     target_kg: float | None = Field(default=None, description="body_weight goals: target weight")
+    kind: str | None = Field(default=None, description="Goals picked from the menus: the kind, see KINDS in coach_mike/goals.py. "
+                             "Its title, type and sport are then filled in for you")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _tidy(cls, v):
+        return goal_rules.tidy(v) if isinstance(v, dict) else v
 
 
 class Models(BaseModel):

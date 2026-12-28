@@ -1,0 +1,34 @@
+name: 🐛 Something's broken
+description: It crashes, won't start, or shows a number that can't be right.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Issues are public. **Don't paste your API keys or your `.env` file**, and check screenshots for anything private."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I make it happen too?
+      placeholder: "Bike page > Edit layout > …"
+  - type: textarea
+    id: error
+    attributes:
+      label: Error text
+      description: From the Coach Mike window, if there is any.
+      render: text
+  - type: dropdown
+    id: os
+    attributes:
+      label: Your computer
+      options: [Windows, Mac, Linux]
+  - type: dropdown
+    id: data
+    attributes:
+      label: Which data were you looking at?
+      options: [Demo data, Intervals.icu, Imported files]
