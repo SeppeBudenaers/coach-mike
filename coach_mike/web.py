@@ -6,6 +6,7 @@ import json
 import os
 import re
 import socket
+import sys
 import threading
 import time
 import traceback
@@ -18,7 +19,7 @@ from urllib.parse import parse_qsl
 import requests
 from pydantic import ValidationError
 
-from . import demo_library
+from . import demo_library, files
 from . import goals as goal_rules
 from . import library, service, sync
 from . import settings as st
@@ -126,9 +127,8 @@ class App:
         return dict(st.load().get(self._mkey()) or {})
 
     def _msave(self, m: dict) -> None:
-        s = st.load()
-        s[self._mkey()] = m
-        st.save(s)
+        with st.changing() as s:
+            s[self._mkey()] = m
 
     @property
     def _backup(self):
@@ -393,7 +393,7 @@ class App:
     def save_profile(self, new: Profile) -> None:
         if self.can_save_profile():
             data = {"$schema": "./profile.schema.json", **new.model_dump(exclude_none=True)}
-            self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            files.write(self.path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         self.profile = new
         self.reset()
         if self.managing:  # re-plan a couple of minutes after the last change
@@ -462,18 +462,17 @@ class App:
         page, items = body.get("page"), body.get("items")
         if page not in LAYOUT_PAGES:
             raise ValueError("Unknown page.")
-        s = st.load()
-        layout = s.get("layout", {})
-        if items is None:
-            layout.pop(page, None)
-        else:
-            if not isinstance(items, list) or len(items) > 100 or not all(
-                    isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)
-                    and re.fullmatch(r"[a-z]+\.[a-z]+", x[0]) and x[1] in WIDGET_SIZES for x in items):
-                raise ValueError("That layout can't be read.")
-            layout[page] = list({x[0]: x for x in items}.values())  # each widget once
-        s["layout"] = layout
-        st.save(s)
+        with st.changing() as s:
+            layout = s.get("layout", {})
+            if items is None:
+                layout.pop(page, None)
+            else:
+                if not isinstance(items, list) or len(items) > 100 or not all(
+                        isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)
+                        and re.fullmatch(r"[a-z]+\.[a-z]+", x[0]) and x[1] in WIDGET_SIZES for x in items):
+                    raise ValueError("That layout can't be read.")
+                layout[page] = list({x[0]: x for x in items}.values())  # each widget once
+            s["layout"] = layout
         return {"layout": layout}
 
     def put_markers(self, body) -> dict:
@@ -483,9 +482,8 @@ class App:
             label = str(m.get("label", "")).strip()[:40]
             if label:
                 out.append({"date": date.fromisoformat(str(m.get("date"))).isoformat(), "label": label})
-        s = st.load()
-        s["markers"] = sorted(out, key=lambda m: m["date"])
-        st.save(s)
+        with st.changing() as s:
+            s["markers"] = sorted(out, key=lambda m: m["date"])
         return {"markers": s["markers"]}
 
     # --- data ----------------------------------------------------------------
@@ -650,12 +648,11 @@ class App:
         if changed:
             self.save_profile(Profile.model_validate(p))
         if "demo" in body or "engine" in body:
-            s = st.load()
-            if "demo" in body:
-                s["demo"] = bool(body["demo"])
-            if body.get("engine") in ("rules", "claude_code", "api"):
-                s["engine"] = body["engine"]
-            st.save(s)
+            with st.changing() as s:
+                if "demo" in body:
+                    s["demo"] = bool(body["demo"])
+                if body.get("engine") in ("rules", "claude_code", "api"):
+                    s["engine"] = body["engine"]
         self.reset()
         return self.get_settings({})
 
@@ -822,8 +819,10 @@ def make_handler(app: App, port: int):
 
 
 class Server(ThreadingHTTPServer):
-    # Never share the port: on Windows, address reuse would let two copies listen at once.
-    allow_reuse_address = False
+    # Two copies never share the port. On Windows, address reuse would allow that. On Linux and Mac it doesn't, and it's
+    # needed there: connections from just before a restart keep the port busy for another minute.
+    allow_reuse_address = sys.platform != "win32"
+    allow_reuse_port = False
     daemon_threads = True
 
     def server_bind(self):

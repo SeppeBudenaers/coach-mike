@@ -27,6 +27,8 @@ import discord
 import yarl
 from aiohttp import web
 
+from . import files
+
 LINKS = Path("data/relay.json")
 KEY = re.compile(r"cm_[A-Za-z0-9_-]{43}")
 LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -35,7 +37,7 @@ MAX_BODY = 256 * 1024
 MAX_WAITING, MAX_PER_ADDRESS = 1000, 20  # Coach Mikes that are connected but not linked yet
 ELSEWHERE = 4013  # close code: the same key connected from another place (discord.py doesn't reconnect after this one)
 
-NOT_LINKED = ("Hi, I'm Coach Mike! 👋 I work together with your own Coach Mike dashboard. Open **Settings > Discord** there, press "
+NOT_LINKED = ("Hi, I'm Coach Mike! 👋 I work together with your own Coach Mike dashboard. Open **Settings > Connections** there, press "
               "**Connect Discord** and send me the code it shows.")
 ASLEEP = "Your Coach Mike isn't running or has no internet, so I can't answer now. Start it and try again. I didn't keep your message."
 CONNECTED = "✅ Connected. If this code didn't come from your own Coach Mike dashboard, send `/disconnect` right away."
@@ -80,14 +82,11 @@ class Links:
     def __init__(self, path: Path = LINKS):
         self.path = path
         # An unreadable file stops the relay: starting empty would overwrite everyone's link.
-        self.all: dict[str, dict] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        self.all: dict[str, dict] = json.loads(files.read(path)) if path.exists() else {}
         self.tidy()
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".new")
-        new.write_text(json.dumps(self.all, indent=1), encoding="utf-8")
-        new.replace(self.path)
+        files.write(self.path, json.dumps(self.all, indent=1))
 
     def of_user(self, uid: str) -> str | None:
         return next((k for k, v in self.all.items() if v["user"] == uid), None)
@@ -457,5 +456,5 @@ used it. That's needed to know which Coach Mike is yours.</li>
 a year is deleted too.</li>
 <li><b>Others involved:</b> Discord handles the chat itself, under its own privacy policy. If you chose Claude in your Coach Mike, your own Coach Mike sends your
 messages to Claude, not this server.</li></ul>
-<p>Don't want your messages to go through this server? You can use a Discord bot of your own instead, under Settings &gt; Discord in Coach Mike.</p>
+<p>Don't want your messages to go through this server? You can use a Discord bot of your own instead, under Settings &gt; Connections in Coach Mike.</p>
 {contact}</main></html>"""

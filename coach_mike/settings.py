@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 from dotenv import set_key, unset_key
+
+from . import files
 
 ENV = Path(".env")
 SETTINGS = Path("data/settings.json")
@@ -29,14 +32,22 @@ MODELS = [
 
 def load() -> dict:
     try:
-        return json.loads(SETTINGS.read_text(encoding="utf-8"))
+        return json.loads(files.read(SETTINGS))
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
 
 
 def save(data: dict) -> None:
-    SETTINGS.parent.mkdir(exist_ok=True)
-    SETTINGS.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    files.write(SETTINGS, json.dumps(data, indent=2) + "\n")
+
+
+@contextmanager
+def changing():
+    """The settings, to change and save them without the bot or the web app changing them in between."""
+    with files.LOCK:
+        data = load()
+        yield data
+        save(data)
 
 
 def get_key(name: str) -> str:

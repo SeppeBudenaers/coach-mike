@@ -26,7 +26,7 @@ from .discord_views import FeltButton, GoalsView, GoalView, RemoveView, felt_vie
 
 LOST = 20  # seconds without a connection before Settings says so
 ELSEWHERE = 4013  # close code of the shared bot: this Coach Mike also runs in another place
-RETRY = 60  # seconds between attempts when Discord can't be reached
+RETRY = (5, 10, 20, 40, 60)  # seconds between attempts when Discord can't be reached
 HELLO = ("Hi {name}, I'm Coach Mike! 👋 From now on this is our private chat.\n\n"
          "After every session I'll send you a review. You can ask me about your session, week or form, or text me a goal, like "
          "\"I want to run 10K under 50 minutes by June\".\n\n{help}")
@@ -63,7 +63,7 @@ class CoachBot(discord.Client):
     async def allowed(self, interaction) -> bool:
         if str(interaction.user.id) == self.runner.config.get("owner"):
             return True
-        await interaction.response.send_message("I only talk with my own athlete. Is that you? Open Settings > Discord in Coach Mike "
+        await interaction.response.send_message("I only talk with my own athlete. Is that you? Open Settings > Connections in Coach Mike "
                                                 "and send me the link code.", ephemeral=True)
         return False
 
@@ -118,7 +118,7 @@ class CoachBot(discord.Client):
                     "\n`/disconnect` stop, and delete the connection" if self.shared else "")))
                 await asyncio.to_thread(self.chat.start)
             else:
-                await message.channel.send("Hi! Are you my athlete? Open Settings > Discord in Coach Mike and send me the link code you see there.")
+                await message.channel.send("Hi! Are you my athlete? Open Settings > Connections in Coach Mike and send me the link code you see there.")
             return
         if str(message.author.id) != self.runner.config["owner"]:
             return
@@ -307,9 +307,8 @@ class Runner:
         return st.load().get("discord", {})
 
     def configure(self, **changes) -> None:
-        s = st.load()
-        s["discord"] = {k: v for k, v in {**s.get("discord", {}), **changes}.items() if v is not None}
-        st.save(s)
+        with st.changing() as s:
+            s["discord"] = {k: v for k, v in {**s.get("discord", {}), **changes}.items() if v is not None}
 
     def link(self, text: str, user) -> bool:
         """The first person to send the code from Settings becomes the athlete."""
@@ -418,7 +417,9 @@ class Runner:
             asyncio.run_coroutine_threadsafe(self.bot.new_data(), self.loop)
 
     def _thread(self, token: str, run: int) -> None:
+        tries = 0
         while run == self.run:
+            started = time.monotonic()
             try:
                 asyncio.run(self._connect(token, run))
             except discord.ConnectionClosed as e:
@@ -428,7 +429,7 @@ class Runner:
                         self.error = ("Coach Mike is also running in another place with this same connection, so it stopped here. "
                                       "Close the other one and restart this one, or disconnect and connect again.")
                         return
-                    self.error = "The connection was closed. Trying again every minute."
+                    self.error = "The connection was closed. I keep trying."
             except discord.LoginFailure:
                 if run == self.run:
                     self.state = "error"
@@ -440,8 +441,9 @@ class Runner:
                 if run == self.run:
                     self.state, self.lost_at = "error", None
                     where = "the shared Coach Mike bot" if self.shared else "Discord"
-                    self.error = f"Couldn't reach {where} ({type(e).__name__}). Trying again every minute."
-            for _ in range(RETRY):
+                    self.error = f"Couldn't reach {where} ({type(e).__name__}). I keep trying."
+            tries = 0 if time.monotonic() - started > 300 else tries + 1  # it worked for a while: start over
+            for _ in range(RETRY[min(max(tries - 1, 0), len(RETRY) - 1)]):
                 if run != self.run:
                     return
                 time.sleep(1)

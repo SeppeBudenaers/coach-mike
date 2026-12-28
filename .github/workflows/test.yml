@@ -1,0 +1,81 @@
+# Tests every change. When it lands on main and everything passed, the Docker image is published.
+name: Test and publish
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # what people run it on, and the oldest Python it promises to work with
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: ubuntu-latest, python: "3.10"}
+          - {os: windows-latest, python: "3.13"}
+          - {os: macos-latest, python: "3.13"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+      - name: The dashboard's JavaScript has no typos
+        run: node --check coach_mike/static/viz.js
+
+  docker:
+    name: Docker image and the whole Discord workflow
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ghcr.io/seppebudenaers/coach-mike:latest
+          # Claude Code isn't ours to hand out, so it's only in images people build themselves.
+          build-args: CLAUDE_CODE=0
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Connect, chat, set a goal and disconnect
+        run: |
+          pip install aiohttp yarl
+          python tests/whole_workflow.py ghcr.io/seppebudenaers/coach-mike:latest
+      - name: The compose files are right
+        run: |
+          docker compose config --quiet
+          sed 's/^DISCORD_BOT_TOKEN=$/DISCORD_BOT_TOKEN=x/' bot.env.example > bot.env
+          docker compose -f docker-compose.bot.yml --env-file bot.env config --quiet
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the image that was just tested
+        if: github.event_name == 'push'
+        run: docker push ghcr.io/seppebudenaers/coach-mike:latest
