@@ -16,6 +16,8 @@ SETTINGS = Path("data/settings.json")
 INTERVALS_KEY = "INTERVALS_API_KEY"
 CLAUDE_KEY = "ANTHROPIC_API_KEY"
 DISCORD_KEY = "DISCORD_BOT_TOKEN"
+LINK_KEY = "DISCORD_LINK_KEY"  # what this Coach Mike shows to the shared bot, instead of a bot token
+SHARED_BOT = ""  # the address of the shared Coach Mike bot, like https://bot.example.com. Empty: you need a bot of your own.
 
 MODELS = [
     {"id": "claude-opus-5-5", "label": "Claude Opus 5.5", "note": "Recommended. $4 / $20 per million tokens in / out"},
@@ -55,6 +57,13 @@ def clear_secret(name: str) -> None:
     if ENV.exists():
         unset_key(str(ENV), name)
     os.environ.pop(name, None)
+
+
+def shared_bot() -> str:
+    """Where the shared Discord bot runs. Your messages go there, so only over https (or on this computer)."""
+    url = os.environ.get("COACH_MIKE_SHARED_BOT", SHARED_BOT).strip().rstrip("/")
+    local = url.startswith(("http://127.0.0.1:", "http://localhost:"))
+    return url if url.startswith("https://") or local else ""
 
 
 def hint(value: str) -> str | None:

@@ -663,11 +663,17 @@ class App:
         if not self.discord:
             return
         if body.get("discord_key"):
+            if self.discord.shared:
+                self.discord.disconnect_shared()
             st.set_secret(st.DISCORD_KEY, body["discord_key"])
         if body.get("clear_discord_key"):
             st.clear_secret(st.DISCORD_KEY)
         if body.get("discord_key") or body.get("clear_discord_key"):
             self.discord.restart()
+        if body.get("discord_connect"):
+            self.discord.connect_shared()
+        if body.get("discord_disconnect"):
+            self.discord.disconnect_shared()
         if body.get("discord_unlink"):
             self.discord.unlink()
         wants = {k: bool(v) for k, v in (body.get("discord") or {}).items() if k in ("reviews", "weekly", "checkins", "ai")}

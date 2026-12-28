@@ -77,7 +77,8 @@ Zwift to Intervals.icu directly, or import the files.
 
 Coach Mike runs at `http://127.0.0.1:8765`, which only your own computer can open. Your activities (`data/`), profile
 (`profiles/me.json`) and keys (`.env`) stay in the Coach Mike folder and Git ignores them. The dashboard only reads from
-Intervals.icu. If you use Discord, the messages between you and Coach Mike go through Discord. If you pick Claude to write his answers, or switch
+Intervals.icu. If you use Discord, the messages between you and Coach Mike go through Discord, and with the shared bot also through the
+server that runs it, which doesn't keep them. If you pick Claude to write his answers, or switch
 on the experimental coach, your training summary, goals and messages are sent to Claude.
 
 ## Coach Mike on Discord
@@ -90,8 +91,14 @@ on the experimental coach, your training summary, goals and messages are sent to
   one off.
 - **Commands:** `/goal`, `/goals`, `/review`, `/week`, `/status` and `/forget`
 
-To set it up, open **Settings > Discord** and follow the four steps there. It takes about five minutes. Coach Mike is your own bot: he
-only talks in private messages, and only with the account that sent him your code.
+To set it up, open **Settings > Discord**. There are two ways:
+
+- **The shared Coach Mike bot:** press **Connect Discord**, add him to a server you're in and send him the code you see. Your training stays
+  in your own Coach Mike. Your messages, reviews and answers go through the server of whoever hosts the bot, which passes them on and
+  doesn't keep them. Send `/disconnect` to stop. This button only shows when a shared bot is set up (`COACH_MIKE_SHARED_BOT`).
+- **A bot of your own:** follow the four steps there, in about five minutes. Nobody else's server is involved.
+
+Either way he only talks in private messages, and only with the account that sent him your code.
 
 He starts with fixed answers, without AI: reviews, goals, recaps and common questions. To really talk with him, pick Claude Code (your Claude subscription) or a Claude API key
 under **Who writes the answers**. He answers while Coach Mike is running, so for a coach that's always there,
@@ -105,14 +112,14 @@ You need a server with [Docker](https://docs.docker.com/engine/install/). The da
 git clone https://github.com/SeppeBudenaers/coach-mike.git
 cd coach-mike
 mkdir coach-mike-data
-docker compose up -d --build
+docker compose up -d
 ```
 
 Check two things in `docker-compose.yml` first: your time zone, and `user`, which should match what `id -u` and `id -g` say.
 
 **Bring your data.** Everything personal lives in `coach-mike-data`. To move from your computer, stop Coach Mike there and copy the
 `data` folder, `profiles/me.json` (keep it in a `profiles` folder) and `.env` into it, then run `docker compose restart`. Don't keep both
-running with the same Discord token, or you'll get every answer twice.
+running with the same bot token of your own, or you'll get every answer twice.
 
 **Open the dashboard.** There is no password, so only the server itself can open it. Two safe ways to reach it:
 
@@ -122,11 +129,28 @@ running with the same Discord token, or you'll get every answer twice.
 
 Discord needs neither: the bot connects out by itself, so no ports have to be open to the internet.
 
-**Use your Claude subscription.** Sign in once with `docker compose exec coach-mike claude`, then pick Claude Code under
+**Use your Claude subscription.** The ready-made image doesn't include Claude Code, so build it yourself with
+`docker compose up -d --build`. Sign in once with `docker compose exec coach-mike claude`, then pick Claude Code under
 **Settings > Discord**. The sign-in is kept in `coach-mike-data`.
 
 **Import files:** put them in `coach-mike-data/import` and import the path `/coach/import`.
-**Update:** `git pull`, then `docker compose up -d --build`. **See what's happening:** `docker compose logs -f`.
+**Update:** `git pull`, then `docker compose pull` and `docker compose up -d` (or `docker compose up -d --build` if you build it yourself). **See what's happening:** `docker compose logs -f`.
+
+## Host the shared bot
+
+Only for whoever runs one Coach Mike bot for other people. It holds the bot token and passes messages between Discord and everyone's own Coach
+Mike. It never gets their activities, goals or keys, and it doesn't save or log messages. All it keeps is which Discord account belongs to which
+Coach Mike. You need a server with Docker, a domain name that points to it, and ports 80 and 443 open.
+
+1. In the Discord Developer Portal, keep **Public Bot** on, so others can add him.
+2. Copy `bot.env.example` to `bot.env` and fill in the token, your domain and how people can contact you.
+3. Run `docker compose -f docker-compose.bot.yml --env-file bot.env up -d`. It gets its https certificate by itself.
+4. Open `https://your-domain`. You should see the page that explains what happens with people's data. Read it: it's a promise you make to them.
+5. Set `COACH_MIKE_SHARED_BOT=https://your-domain` in the `.env` of a Coach Mike to use it, or fill in `SHARED_BOT` in
+   `coach_mike/settings.py` so everyone who installs your version gets the **Connect Discord** button.
+
+Don't use the shared bot's token in a Coach Mike as well, or people get answers from both. Discord asks you to verify a bot before it can join
+more than 100 servers.
 
 ## What's next
 

@@ -17,3 +17,4 @@ dist/
 
 # Docker: your data on the server
 coach-mike-data/
+bot.env

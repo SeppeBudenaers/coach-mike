@@ -114,6 +114,9 @@ def main(argv: list[str] | None = None) -> None:
                    help="address to listen on (default: this computer only; there is no password, so keep it private)")
     p.add_argument("--demo", action="store_true", help="always use made-up data (otherwise: the choice in Settings)")
     p.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
+    p = sub.add_parser("relay", help="run the shared Discord bot for other people's Coach Mikes (only for whoever hosts it)")
+    p.add_argument("--port", type=int, default=8766)
+    p.add_argument("--host", default="127.0.0.1", help="address to listen on; put a proxy with https in front of it")
     p = sub.add_parser("import", help="add FIT files (folders, zips or files) to your activity library")
     p.add_argument("paths", nargs="+")
     sub.add_parser("sync", help="fetch new activities from Intervals.icu into the library (read-only there)")
@@ -123,6 +126,11 @@ def main(argv: list[str] | None = None) -> None:
         from .web import serve
 
         serve(args.profile, port=args.port, demo=True if args.demo else None, open_browser=not args.no_browser, host=args.host)
+        return
+    if args.cmd == "relay":
+        from .relay import serve
+
+        serve(args.host, args.port)
         return
     if args.cmd == "import":
         from . import library
