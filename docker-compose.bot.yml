@@ -1,0 +1,36 @@
+# The shared Coach Mike bot: only for whoever hosts it for others. See "Host the shared bot" in README.md.
+# It holds the bot token and passes messages on. Nobody's training data comes here.
+services:
+  bot:
+    image: ghcr.io/seppebudenaers/coach-mike:latest
+    build:
+      context: .
+      args:
+        CLAUDE_CODE: "0"
+    command: ["coach-mike", "relay", "--host", "0.0.0.0"]
+    restart: unless-stopped
+    init: true
+    environment:
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?fill it in in bot.env}
+      RELAY_CONTACT: ${RELAY_CONTACT:-} # shown on the privacy page
+    volumes:
+      - links:/coach # which Discord account belongs to which Coach Mike
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8766/health', timeout=5)"]
+      interval: 1m
+      timeout: 10s
+      start_period: 30s
+
+  # Gets the https certificate by itself. It keeps no log of visitors.
+  https:
+    image: caddy:2
+    command: caddy reverse-proxy --from ${BOT_DOMAIN:?fill it in in bot.env} --to bot:8766
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - certificates:/data
+    depends_on: [bot]
+
+volumes:
+  links:
+  certificates:

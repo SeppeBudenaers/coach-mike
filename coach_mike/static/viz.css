@@ -128,3 +128,7 @@ input,select,textarea{transition:border-color .15s}
 .shelf{display:flex;flex-wrap:wrap;gap:8px}
 .shelf button{border:1px solid var(--line);border-radius:99px;min-height:40px;padding:0 14px;background:var(--bg);color:var(--ink);font:600 14px Inter,sans-serif;cursor:pointer}
 @media(max-width:760px){.stretch,.wtools select{display:none}.w.before::before,.w.after::after{left:0;right:0;width:auto;height:6px}.w.before::before{top:-13px;bottom:auto}.w.after::after{top:auto;bottom:-13px}.arrange .small{display:none}.arrange .row{margin:0}.arrange .btn{padding:8px 13px}}
+
+.steps{margin:4px 0 16px;padding-left:22px;display:grid;gap:9px;max-width:68ch}.steps .done{opacity:.55}
+.code{font:700 17px ui-monospace,Consolas,monospace;letter-spacing:.06em;padding:3px 9px;border-radius:8px;border:1px dashed var(--coral);white-space:nowrap}
+.tick{display:flex;gap:11px;align-items:flex-start;padding:7px 0;cursor:pointer}.tick input{width:19px;height:19px;margin:2px 0 0;accent-color:var(--coral);flex:none}.tick small{display:block}

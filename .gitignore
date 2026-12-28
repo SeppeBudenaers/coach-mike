@@ -14,3 +14,7 @@ venv/
 .pytest_cache/
 build/
 dist/
+
+# Docker: your data on the server
+coach-mike-data/
+bot.env

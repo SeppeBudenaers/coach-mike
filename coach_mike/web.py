@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 import threading
@@ -21,6 +22,7 @@ from . import demo_library
 from . import goals as goal_rules
 from . import library, service, sync
 from . import settings as st
+from .chat import Chat
 from .coach import find_claude_code
 from .config import Profile, default_profile_path, load_profile
 from .intervals import IntervalsError, summarize_activity
@@ -59,6 +61,8 @@ class App:
         self._ic = None
         self._coach = None
         self._synced_at: datetime | None = None
+        self.chat = Chat(self)
+        self.discord = None  # started by serve()
 
     # --- mode and clients ----------------------------------------------------
     @property
@@ -435,7 +439,13 @@ class App:
         path = str(body.get("path", "")).strip()
         if not path:
             raise ValueError("Paste the path of a folder, zip or FIT file.")
-        return library.import_paths([path])
+        done = library.import_paths([path])
+        self._new_data()
+        return done
+
+    def _new_data(self) -> None:
+        if self.discord:
+            self.discord.new_data()
 
     def post_sync(self, _body) -> dict:
         from .intervals import IntervalsClient
@@ -443,7 +453,9 @@ class App:
         key = st.get_key(self.profile.intervals.api_key_env)
         if not key:
             raise ValueError("Connect Intervals.icu first: Settings.")
-        return library.sync(IntervalsClient(key, self.profile.intervals.athlete_id))
+        done = library.sync(IntervalsClient(key, self.profile.intervals.athlete_id))
+        self._new_data()
+        return done
 
     def put_layout(self, body) -> dict:
         """Your own arrangement of a dashboard page: [widget, width] pairs, or none for the standard one."""
@@ -612,6 +624,7 @@ class App:
             "engine": self.engine,
             "claude_code": find_claude_code(),
             "manage": self.managing,
+            "discord": self.discord.view() if self.discord else None,
             "model_options": st.MODELS,
             "profile_file": str(self.path),
         }
@@ -625,6 +638,7 @@ class App:
             st.set_secret(st.CLAUDE_KEY, body["claude_key"])
         if body.get("clear_claude_key"):
             st.clear_secret(st.CLAUDE_KEY)
+        self._put_discord(body)
         p = self.profile.model_dump()
         changed = False
         if "athlete_id" in body:
@@ -644,6 +658,30 @@ class App:
             st.save(s)
         self.reset()
         return self.get_settings({})
+
+    def _put_discord(self, body) -> None:
+        if not self.discord:
+            return
+        if body.get("discord_key"):
+            if self.discord.shared:
+                self.discord.disconnect_shared()
+            st.set_secret(st.DISCORD_KEY, body["discord_key"])
+        if body.get("clear_discord_key"):
+            st.clear_secret(st.DISCORD_KEY)
+        if body.get("discord_key") or body.get("clear_discord_key"):
+            self.discord.restart()
+        if body.get("discord_connect"):
+            self.discord.connect_shared()
+        if body.get("discord_disconnect"):
+            self.discord.disconnect_shared()
+        if body.get("discord_unlink"):
+            self.discord.unlink()
+        wants = {k: bool(v) for k, v in (body.get("discord") or {}).items() if k in ("reviews", "weekly", "checkins", "ai")}
+        if wants:
+            self.discord.configure(**wants)
+
+    def get_discord(self, _body) -> dict:
+        return self.discord.view() if self.discord else {}
 
     def post_test_intervals(self, _body) -> dict:
         from .intervals import IntervalsClient
@@ -698,6 +736,7 @@ ROUTES = {
     ("POST", "/api/today"): App.post_today,
     ("GET", "/api/settings"): App.get_settings,
     ("PUT", "/api/settings"): App.put_settings,
+    ("GET", "/api/discord"): App.get_discord,
     ("POST", "/api/test/intervals"): App.post_test_intervals,
     ("POST", "/api/test/claude"): App.post_test_claude,
 }
@@ -707,7 +746,9 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 
 
 def make_handler(app: App, port: int):
-    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    # On a server, COACH_MIKE_ALLOWED_HOSTS names the addresses you open it at, like coach.my-tailnet.ts.net
+    extra = os.environ.get("COACH_MIKE_ALLOWED_HOSTS", "").replace(",", " ").split()
+    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}", *extra}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):  # keep the terminal quiet
@@ -791,18 +832,26 @@ class Server(ThreadingHTTPServer):
         super().server_bind()
 
 
-def serve(profile_path: str | None, port: int = 8765, demo: bool | None = None, open_browser: bool = True) -> None:
+def serve(profile_path: str | None, port: int = 8765, demo: bool | None = None, open_browser: bool = True,
+          host: str = "127.0.0.1") -> None:
     url = f"http://127.0.0.1:{port}/"
     app = App(profile_path, demo)
     try:
-        httpd = Server(("127.0.0.1", port), make_handler(app, port))
+        httpd = Server((host, port), make_handler(app, port))
     except OSError:
         print(f"Coach Mike is already running (or port {port} is in use). Opening {url}")
         if open_browser:
             webbrowser.open(url)
         return
     print(f"Coach Mike is running at {url}" + ("  (demo data)" if app.demo else ""))
-    print("Only this computer can open it. Close this window or press Ctrl+C to stop.")
+    if host == "127.0.0.1":
+        print("Only this computer can open it. Close this window or press Ctrl+C to stop.")
+    else:
+        print("There's no password: only open it to a private network, never to the internet.")
+    from .discord_bot import Runner
+
+    app.discord = Runner(app)
+    app.discord.restart()
     if open_browser:
         threading.Timer(0.5, webbrowser.open, [url]).start()
 

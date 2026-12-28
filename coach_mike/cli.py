@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from . import service
+from . import settings as st
 from .config import load_profile
 from .intervals import IntervalsClient
 from .workouts import WeekPlan, to_intervals_text
@@ -94,7 +96,7 @@ def cmd_today(args, profile, ic) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    load_dotenv()
+    load_dotenv(st.ENV)  # next to data/ and profiles/, also when Coach Mike is installed somewhere else
     ap = argparse.ArgumentParser(prog="coach-mike", description="Your AI endurance coach on top of Intervals.icu")
     ap.add_argument("--profile", help="athlete profile JSON (default: profiles/me.json or $COACH_MIKE_PROFILE)")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -108,8 +110,13 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("today", help="today's message from Coach Mike")
     p = sub.add_parser("serve", help="open the Coach Mike web app on this computer")
     p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--host", default=os.environ.get("COACH_MIKE_HOST", "127.0.0.1"),
+                   help="address to listen on (default: this computer only; there is no password, so keep it private)")
     p.add_argument("--demo", action="store_true", help="always use made-up data (otherwise: the choice in Settings)")
     p.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
+    p = sub.add_parser("relay", help="run the shared Discord bot for other people's Coach Mikes (only for whoever hosts it)")
+    p.add_argument("--port", type=int, default=8766)
+    p.add_argument("--host", default="127.0.0.1", help="address to listen on; put a proxy with https in front of it")
     p = sub.add_parser("import", help="add FIT files (folders, zips or files) to your activity library")
     p.add_argument("paths", nargs="+")
     sub.add_parser("sync", help="fetch new activities from Intervals.icu into the library (read-only there)")
@@ -118,7 +125,12 @@ def main(argv: list[str] | None = None) -> None:
     if args.cmd == "serve":
         from .web import serve
 
-        serve(args.profile, port=args.port, demo=True if args.demo else None, open_browser=not args.no_browser)
+        serve(args.profile, port=args.port, demo=True if args.demo else None, open_browser=not args.no_browser, host=args.host)
+        return
+    if args.cmd == "relay":
+        from .relay import serve
+
+        serve(args.host, args.port)
         return
     if args.cmd == "import":
         from . import library

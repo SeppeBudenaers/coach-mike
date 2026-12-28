@@ -1,0 +1,16 @@
+# Coach Mike on your server. See "Run it on a server" in README.md.
+services:
+  coach-mike:
+    image: ghcr.io/seppebudenaers/coach-mike:latest
+    build: . # only used with --build, for Claude Code on your subscription
+    restart: unless-stopped
+    init: true
+    user: "1000:1000" # your own user and group on the server: see `id -u` and `id -g`
+    ports:
+      # Only the server itself can open it. There is no password, so never change this to "8765:8765" on a server that's on the internet.
+      - "127.0.0.1:8765:8765"
+    environment:
+      TZ: Europe/Brussels # your time zone: for the times of sessions and the Sunday recap
+      COACH_MIKE_ALLOWED_HOSTS: "" # the address you open it at, if that isn't localhost: my-server.my-tailnet.ts.net
+    volumes:
+      - ./coach-mike-data:/coach # your activities, profile, keys and Claude sign-in
