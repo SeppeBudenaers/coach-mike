@@ -21,6 +21,8 @@ from pathlib import Path
 
 import fitdecode
 
+from . import files
+
 LIB = Path("data/library")
 REMOTE = Path("data/intervals.json")
 DURATIONS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200, 1800, 2400, 3000,
@@ -236,15 +238,13 @@ def _drift(power: list[float], hr: list) -> float | None:
 
 # --- storing and importing ---------------------------------------------------
 def _write(path: Path, data) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    # not "safe": there can be thousands, and they can be imported again
+    files.write(path, json.dumps(data, separators=(",", ":"), ensure_ascii=False), safe=False)
 
 
 def _read(path: Path, default):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(files.read(path))
     except (FileNotFoundError, json.JSONDecodeError):
         return default
 

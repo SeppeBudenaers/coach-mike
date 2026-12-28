@@ -14,7 +14,7 @@ import traceback
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from . import goal_text, reviews, service
+from . import files, goal_text, reviews, service
 from . import goals as goal_rules
 from . import settings as st
 from .config import Profile
@@ -64,17 +64,14 @@ class Chat:
 
     def load(self) -> dict:
         try:
-            return json.loads(self.file.read_text(encoding="utf-8"))
+            return json.loads(files.read(self.file))
         except (FileNotFoundError, json.JSONDecodeError):
             return {}
 
     def update(self, **changes) -> dict:
         with self.lock:
             s = {**self.load(), **changes}
-            self.file.parent.mkdir(exist_ok=True)
-            tmp = self.file.with_suffix(".tmp")
-            tmp.write_text(json.dumps(s, indent=1, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self.file)
+            files.write(self.file, json.dumps(s, indent=1, ensure_ascii=False))
             return s
 
     def remember(self, who: str, text: str) -> None:

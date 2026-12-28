@@ -307,9 +307,8 @@ class Runner:
         return st.load().get("discord", {})
 
     def configure(self, **changes) -> None:
-        s = st.load()
-        s["discord"] = {k: v for k, v in {**s.get("discord", {}), **changes}.items() if v is not None}
-        st.save(s)
+        with st.changing() as s:
+            s["discord"] = {k: v for k, v in {**s.get("discord", {}), **changes}.items() if v is not None}
 
     def link(self, text: str, user) -> bool:
         """The first person to send the code from Settings becomes the athlete."""

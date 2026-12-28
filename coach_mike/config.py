@@ -13,6 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from . import files
 from . import goals as goal_rules
 
 Sport = Literal["ride", "run", "swim", "strength"]
@@ -171,7 +172,7 @@ def load_profile(path: str | Path | None = None) -> Profile:
             f"Profile {p} not found. Copy profiles/example.json to profiles/me.json and fill it in."
         )
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(files.read(p))
     except json.JSONDecodeError as e:
         raise SystemExit(f"{p} is not valid JSON: line {e.lineno}, column {e.colno}: {e.msg}") from None
     return Profile.model_validate(data)

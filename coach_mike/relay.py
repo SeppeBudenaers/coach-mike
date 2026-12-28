@@ -27,6 +27,8 @@ import discord
 import yarl
 from aiohttp import web
 
+from . import files
+
 LINKS = Path("data/relay.json")
 KEY = re.compile(r"cm_[A-Za-z0-9_-]{43}")
 LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -80,14 +82,11 @@ class Links:
     def __init__(self, path: Path = LINKS):
         self.path = path
         # An unreadable file stops the relay: starting empty would overwrite everyone's link.
-        self.all: dict[str, dict] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        self.all: dict[str, dict] = json.loads(files.read(path)) if path.exists() else {}
         self.tidy()
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".new")
-        new.write_text(json.dumps(self.all, indent=1), encoding="utf-8")
-        new.replace(self.path)
+        files.write(self.path, json.dumps(self.all, indent=1))
 
     def of_user(self, uid: str) -> str | None:
         return next((k for k, v in self.all.items() if v["user"] == uid), None)
