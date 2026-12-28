@@ -471,3 +471,12 @@ def test_monday_mornings_look_back_at_last_week(app):
     data["today"] = monday.isoformat()
     data["activities"] = [a for a in data["activities"] if a["start"][:10] < monday.isoformat()]
     assert app.chat.week_facts(data=data)["week"].startswith((monday - timedelta(days=7)).isoformat())
+
+
+def test_the_load_ratio_is_explained_in_words(app):
+    from coach_mike.reviews import _form
+
+    def words(ratio):
+        return _form({"days": {"start": "2027-01-01", "load": [1], "fitness": [40], "fatigue": [38], "acwr": [ratio]}}).get("last_7_days_compared_with_last_4_weeks")
+    assert [words(r) for r in (0.73, 1.0, 1.4, 1.8, None)] == [
+        "less training than usual", "about as much as usual", "more than usual", "far more than usual, be careful", None]

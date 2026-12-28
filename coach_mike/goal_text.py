@@ -183,7 +183,9 @@ def catalogue_text() -> str:
     for kind, spec in KINDS.items():
         fields = []
         for f in spec["fields"]:
-            if f["type"] == "select":
+            if f["key"] == "climb":  # with the real figures, so Claude doesn't quote them from memory
+                fields.append("climb = one of " + ", ".join(f"{k} ({name}, {km} km, {up} m up)" for k, (name, km, up) in ZWIFT_CLIMBS.items()))
+            elif f["type"] == "select":
                 fields.append(f"{f['key']} = one of " + ", ".join(k if str(v).lower() == k.lower() else f"{k} ({v})" for k, v in f["options"].items()))
             elif f["type"] == "time":
                 fields.append(f"{f['key']} = {f['label'].lower()} as {'h:mm:ss' if f['hours'] else 'm:ss'}")

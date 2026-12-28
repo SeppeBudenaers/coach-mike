@@ -97,8 +97,13 @@ def _form(data: dict, on: str | None = None) -> dict:
     i = len(days["load"]) - 1
     if on:
         i = max(0, min(i, (date.fromisoformat(on) - date.fromisoformat(days["start"])).days))
-    fit, fat = days["fitness"][i], days["fatigue"][i]
-    return {"fitness": round(fit), "fatigue": round(fat), "form": round(fit - fat), "acute_to_chronic": days["acwr"][i]}
+    fit, fat, ratio = days["fitness"][i], days["fatigue"][i], days["acwr"][i]
+    out = {"fitness": round(fit), "fatigue": round(fat), "form": round(fit - fat), "acute_to_chronic": ratio}
+    if ratio:  # said in words, because Claude can read the ratio the wrong way round
+        out["last_7_days_compared_with_last_4_weeks"] = (
+            "less training than usual" if ratio < 0.8 else "about as much as usual" if ratio <= 1.3 else
+            "more than usual" if ratio <= 1.5 else "far more than usual, be careful")
+    return out
 
 
 def _totals(acts: list[dict]) -> dict:

@@ -66,4 +66,4 @@ def test_times_and_numbers():
 
 def test_claude_sees_every_kind_and_choice():
     text = t.catalogue_text()
-    assert all(f"- {k} (" in text for k in KINDS) and "alpe (Alpe du Zwift)" in text
+    assert all(f"- {k} (" in text for k in KINDS) and "alpe (Alpe du Zwift, 12.2 km, 1036 m up)" in text
