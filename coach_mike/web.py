@@ -6,6 +6,7 @@ import json
 import os
 import re
 import socket
+import sys
 import threading
 import time
 import traceback
@@ -818,8 +819,10 @@ def make_handler(app: App, port: int):
 
 
 class Server(ThreadingHTTPServer):
-    # Never share the port: on Windows, address reuse would let two copies listen at once.
-    allow_reuse_address = False
+    # Two copies never share the port. On Windows, address reuse would allow that. On Linux and Mac it doesn't, and it's
+    # needed there: connections from just before a restart keep the port busy for another minute.
+    allow_reuse_address = sys.platform != "win32"
+    allow_reuse_port = False
     daemon_threads = True
 
     def server_bind(self):
