@@ -91,7 +91,7 @@ on the experimental coach, your training summary, goals and messages are sent to
   one off.
 - **Commands:** `/goal`, `/goals`, `/review`, `/week`, `/status` and `/forget`
 
-To set it up, open **Settings > Discord**. There are two ways:
+To set it up, open **Settings > Connections**. There are two ways:
 
 - **The shared Coach Mike bot:** press **Connect Discord**, add him to a server you're in and send him the code you see. Your training stays
   in your own Coach Mike. Your messages, reviews and answers go through the server of whoever hosts the bot, which passes them on and
@@ -101,7 +101,7 @@ To set it up, open **Settings > Discord**. There are two ways:
 Either way he only talks in private messages, and only with the account that sent him your code.
 
 He starts with fixed answers, without AI: reviews, goals, recaps and common questions. To really talk with him, pick Claude Code (your Claude subscription) or a Claude API key
-under **Who writes the answers**. He answers while Coach Mike is running, so for a coach that's always there,
+under **Who writes his answers**. He answers while Coach Mike is running, so for a coach that's always there,
 [run it on a server](#run-it-on-a-server).
 
 ## Run it on a server
@@ -131,7 +131,7 @@ Discord needs neither: the bot connects out by itself, so no ports have to be op
 
 **Use your Claude subscription.** The ready-made image doesn't include Claude Code, so build it yourself with
 `docker compose up -d --build`. Sign in once with `docker compose exec coach-mike claude`, then pick Claude Code under
-**Settings > Discord**. The sign-in is kept in `coach-mike-data`.
+**Settings > Connections**. The sign-in is kept in `coach-mike-data`.
 
 **Import files:** put them in `coach-mike-data/import` and import the path `/coach/import`.
 **Update:** `git pull`, then `docker compose pull` and `docker compose up -d` (or `docker compose up -d --build` if you build it yourself). **See what's happening:** `docker compose logs -f`.
@@ -253,7 +253,16 @@ coach-mike today              # today's message from Coach Mike
 Pushing a plan first removes workouts Coach Mike created earlier in that window. Anything you added yourself, and
 anything other apps created, is left alone.
 
-Tests use fake Intervals.icu and Claude clients and a small fake Discord (`tests/fake_discord.py`), so they need no keys and cost nothing.
+### Testing a change
+
+1. **Make a branch.** `main` is what everyone downloads, so nothing goes there untested.
+2. **Test it on your computer:** `pytest`, and `python tests/whole_workflow.py` for the whole Discord workflow: connect, chat, set a goal,
+   restart and disconnect. They use fake Intervals.icu and Claude clients and a small fake Discord, so they need no keys and cost nothing.
+3. **Open a pull request.** GitHub then runs the tests on Windows, Mac and Linux, builds the Docker image and goes through the whole Discord
+   workflow inside it.
+4. **Merge when it's green.** GitHub tests once more and then publishes that same image.
+
+Try changes to Discord on the real one too, before you merge.
 
 ## License
 

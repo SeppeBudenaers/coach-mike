@@ -422,7 +422,7 @@ async function detail(id) {
 }
 
 /* ---------- settings ---------- */
-const SECTIONS = {user: "You", connections: "Connections", discord: "Discord", equipment: "Equipment", files: "Activity files"};
+const SECTIONS = {user: "You", connections: "Connections", equipment: "Equipment", files: "Activity files"};
 const NUMBERS = [["height_cm", "Height", "cm"], ["ftp_w", "Cycling FTP", "W"], ["indoor_ftp_w", "Indoor FTP (Zwift)", "W"], ["lthr_bpm", "Threshold heart rate", "bpm"],
   ["max_hr_bpm", "Max heart rate", "bpm"], ["resting_hr_bpm", "Resting heart rate", "bpm"], ["run_threshold_pace", "Run threshold pace", "min/km"], ["swim_threshold_pace", "Swim threshold pace", "min/100 m"]];
 let P = null, CONN = null, editing = null;  // profile, connections, goal being edited (index, or "new")
@@ -432,6 +432,34 @@ function field(id, label, value, {type = "text", hint = "", placeholder = "", at
 }
 const options = (list, now) => Object.entries(list).map(([v, l]) => `<option value="${esc(v)}" ${v === (now || "") ? "selected" : ""}>${esc(l)}</option>`).join("");
 const status = (on, yes, no) => `<span class="status ${on ? "on" : "off"}">${esc(on ? yes : no)}</span>`;
+
+function discordCards() {
+  const d = CONN.discord, ok = d?.state === "online";
+  if (!d) return `<div class="card"><h3>Coach Mike on Discord</h3><p class="mute">Restart Coach Mike to use this.</p></div>`;
+  const step = (n, text) => `<li class="${n}">${text}</li>`;
+  const dead = D.demo ? `<p class="mute">Connect Intervals.icu or import your files first. Coach Mike doesn't send reviews of made-up training.</p>` : "";
+  const add = d.invite && `<a href="${esc(d.invite)}" target="_blank" rel="noopener">Add him to a Discord server</a> you're in. A new one with only you in it is fine.`;
+  const send = d.code && `In that server, click his name, choose <b>Message</b>, and send him this code: <b class="code">${esc(d.code)}</b> <button class="btn quiet" data-copy="${esc(d.code)}">Copy</button>`;
+  const sharedBot = `${d.linked ? "" : `<ol class="steps">${step("", add || "Add him to a Discord server you're in. The link shows up here in a moment.")}${step("", send || "Send him the code that shows up here.")}</ol>`}
+      <div class="row" style="margin-top:14px"><button class="btn danger" data-dc="disconnect">Disconnect</button></div>`;
+  const ownBot = `${d.linked ? "" : `<ol class="steps">
+        ${step(d.key_set ? "done" : "", `Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord Developer Portal</a>, press <b>New Application</b> and call it Coach Mike.`)}
+        ${step(d.key_set ? "done" : "", "Go to <b>Bot</b>, press <b>Reset Token</b>, copy the long code it shows and paste it here. It's not the Application ID. You don't need any of the switches on that page.")}
+        ${step("", add || "Add him to a Discord server you're in. The link shows up here when the token works.")}
+        ${step("", send || "Send him the code that shows up here.")}</ol>`}
+      <div class="grid2">${field("dcKey", "Bot token", "", {type: "password", hint: d.key_set ? "Saved " + (d.key_hint || "") : "", placeholder: d.key_set ? "Paste a new token to replace it" : "Paste the token", attrs: 'autocomplete="off"'})}</div>
+      ${d.key_set ? `<div class="row" style="margin-top:14px">${d.linked ? `<button class="btn quiet" data-unlink="1">Link someone else</button>` : ""}<button class="btn danger" data-clear="discord">Remove token</button></div>` : ""}`;
+  return `<div class="card" id="discordCard"><div class="head"><h3>Coach Mike on Discord</h3>${status(ok && d.linked, d.linked === "you" ? "Connected" : "Chatting with " + d.linked, {connecting: "Connecting…", error: "Not working", online: "Waiting for your code"}[d.state] || "Not connected")}</div>
+      <p class="mute">You get a review after every session. Text him a goal and he makes it measurable. It's a private chat: he only answers you.</p>${dead}
+      ${d.error ? `<p class="small" role="alert"><b>${esc(d.error)}</b></p>` : ""}
+      ${d.shared ? sharedBot : d.can_share && !d.key_set ? `<button class="btn" data-dc="connect">Connect Discord</button>
+        <p class="small mute" style="margin:12px 0 0">Your training stays here. Messages go through the Coach Mike server, which passes them on and doesn't keep them. <a href="${esc(d.shared_url)}/privacy" target="_blank" rel="noopener">What it does with your data</a></p>
+        <details style="margin-top:14px"><summary>Use a bot of your own instead</summary>${ownBot}</details>` : ownBot}</div>
+    ${d.key_set || d.shared ? `<div class="card"><h3>What he sends you on Discord</h3>
+      ${[["reviews", "A review after every session", "Within 15 minutes of it arriving on Intervals.icu"], ["weekly", "A recap of your week", "Sunday evening"],
+         ["checkins", "A check-in when you could use a hand", "After 5 days without training, or when your load jumps"]].map(([k, l, h]) =>
+        `<label class="tick"><input type="checkbox" data-discord="${k}" ${d[k] ? "checked" : ""}><span>${l} <small class="mute">${h}</small></span></label>`).join("")}</div>` : ""}`;
+}
 
 const SETTINGS = {
   user() {
@@ -447,50 +475,22 @@ const SETTINGS = {
           return field("u_" + k, `${label} (${unit})`, a[k], {type: k.endsWith("pace") ? "text" : "number", hint: iv != null ? `Intervals.icu: ${iv}` : "Not set in Intervals.icu", placeholder: iv ?? "", attrs: k.endsWith("pace") ? "" : 'min="0" step="any"'}); }).join("")}</div></div>`;
   },
   connections() {
-    const iv = CONN.intervals, cl = CONN.claude;
+    const iv = CONN.intervals, cl = CONN.claude, d = CONN.discord;
+    const engines = {rules: "Fixed answers: no AI, free", claude_code: "Claude Code: uses your Claude subscription", api: "Claude API key: pay per use"};
+    const can = {rules: true, claude_code: CONN.claude_code, api: CONN.claude.key_set};
     return `<div class="card"><div class="head"><h3>Intervals.icu</h3>${status(iv.key_set, "Key saved " + (iv.key_hint || ""), "Not connected")}</div>
         <p class="mute">Brings in your activities, weight and FTP. Find your key on intervals.icu under Settings → Developer Settings. The dashboard only reads from it.</p>
         <div class="grid2">${field("ivKey", "API key", "", {type: "password", placeholder: iv.key_set ? "Paste a new key to replace it" : "Paste your key", attrs: 'autocomplete="off"'})}${field("ivAthlete", "Athlete ID", iv.athlete_id, {hint: "0 means the owner of the key"})}</div>
         <div class="row" style="margin-top:14px">${iv.key_set ? `<button class="btn" id="syncBtn">Sync now</button><button class="btn quiet" data-test="intervals">Test connection</button><button class="btn danger" data-clear="intervals">Remove key</button>` : ""}</div>
         <p class="small mute" style="margin:12px 0 0">${D.synced_at ? `Last sync ${fmtFull(D.synced_at)} at ${D.synced_at.slice(11, 16)}. ` : ""}It syncs when the app starts and every 15 minutes.</p></div>
+      ${discordCards()}
       <div class="card"><div class="head"><h3>Claude</h3>${status(cl.key_set || CONN.claude_code, cl.key_set ? "Key saved " + (cl.key_hint || "") : "Claude Code found", "Not connected")}</div>
-        <p class="mute">Not used by the dashboard. It's for <a href="#settings/discord">Coach Mike on Discord</a>, when you want to really talk with him. He can use Claude Code with your subscription, or an API key from platform.claude.com, which is billed separately.</p>
-        <div class="grid2">${field("clKey", "API key", "", {type: "password", hint: "Optional", placeholder: "sk-ant-…", attrs: 'autocomplete="off"'})}</div>
+        <p class="mute">Not used by the dashboard. With fixed answers, Coach Mike on Discord gives you reviews, goals, recaps and answers to common questions. To really talk with him, pick Claude: your training summary, goals and messages are then sent to Claude.</p>
+        ${d ? `<label class="field" for="dcEngine">Who writes his answers<select id="dcEngine">${Object.entries(engines).map(([k, l]) => `<option value="${k}" ${k === (d.ai ? CONN.engine : "rules") ? "selected" : ""} ${can[k] ? "" : "disabled"}>${l}${can[k] ? "" : " (not set up)"}</option>`).join("")}</select></label>` : ""}
+        <div class="grid2" style="margin-top:14px">${field("clKey", "API key", "", {type: "password", hint: "Optional, from platform.claude.com. Billed separately", placeholder: "sk-ant-…", attrs: 'autocomplete="off"'})}</div>
         ${cl.key_set ? `<div class="row" style="margin-top:14px"><button class="btn quiet" data-test="claude">Test connection</button><button class="btn danger" data-clear="claude">Remove key</button></div>` : ""}</div>
       <div class="card"><h3>Zwift, Strava and your scale</h3><p class="mute" style="margin:0">These connect to Intervals.icu, not to the dashboard. Zwift rides and weight then arrive here by themselves. Activities that come through Strava don't, because Strava doesn't allow it: import those under <a href="#settings/files">Activity files</a>.</p></div>
       <p class="small mute">Keys are stored only on this computer and are never shown in full.</p>`;
-  },
-  discord() {
-    const d = CONN.discord, ok = d?.state === "online";
-    if (!d) return `<div class="card"><h3>Coach Mike on Discord</h3><p class="mute">Restart Coach Mike to use this.</p></div>`;
-    const step = (n, text) => `<li class="${n}">${text}</li>`;
-    const engines = {rules: "Fixed answers: no AI, free", claude_code: "Claude Code: uses your Claude subscription", api: "Claude API key: pay per use"};
-    const can = {rules: true, claude_code: CONN.claude_code, api: CONN.claude.key_set};
-    const dead = D.demo ? `<p class="mute">Connect Intervals.icu or import your files first. Coach Mike doesn't send reviews of made-up training.</p>` : "";
-    const add = d.invite && `<a href="${esc(d.invite)}" target="_blank" rel="noopener">Add him to a Discord server</a> you're in. A new one with only you in it is fine.`;
-    const send = d.code && `In that server, click his name, choose <b>Message</b>, and send him this code: <b class="code">${esc(d.code)}</b> <button class="btn quiet" data-copy="${esc(d.code)}">Copy</button>`;
-    const sharedBot = `${d.linked ? "" : `<ol class="steps">${step("", add || "Add him to a Discord server you're in. The link shows up here in a moment.")}${step("", send || "Send him the code that shows up here.")}</ol>`}
-        <div class="row" style="margin-top:14px"><button class="btn danger" data-dc="disconnect">Disconnect</button></div>`;
-    const ownBot = `${d.linked ? "" : `<ol class="steps">
-          ${step(d.key_set ? "done" : "", `Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord Developer Portal</a>, press <b>New Application</b> and call it Coach Mike.`)}
-          ${step(d.key_set ? "done" : "", "Go to <b>Bot</b>, press <b>Reset Token</b>, copy the long code it shows and paste it here. It's not the Application ID. You don't need any of the switches on that page.")}
-          ${step("", add || "Add him to a Discord server you're in. The link shows up here when the token works.")}
-          ${step("", send || "Send him the code that shows up here.")}</ol>`}
-        <div class="grid2">${field("dcKey", "Bot token", "", {type: "password", hint: d.key_set ? "Saved " + (d.key_hint || "") : "", placeholder: d.key_set ? "Paste a new token to replace it" : "Paste the token", attrs: 'autocomplete="off"'})}</div>
-        ${d.key_set ? `<div class="row" style="margin-top:14px">${d.linked ? `<button class="btn quiet" data-unlink="1">Link someone else</button>` : ""}<button class="btn danger" data-clear="discord">Remove token</button></div>` : ""}`;
-    return `<div class="card" id="discordCard"><div class="head"><h3>Coach Mike on Discord</h3>${status(ok && d.linked, d.linked === "you" ? "Connected" : "Chatting with " + d.linked, {connecting: "Connecting…", error: "Not working", online: "Waiting for your code"}[d.state] || "Not connected")}</div>
-        <p class="mute">You get a review after every session. Text him a goal and he makes it measurable. It's a private chat: he only answers you.</p>${dead}
-        ${d.error ? `<p class="small" role="alert"><b>${esc(d.error)}</b></p>` : ""}
-        ${d.shared ? sharedBot : d.can_share && !d.key_set ? `<button class="btn" data-dc="connect">Connect Discord</button>
-          <p class="small mute" style="margin:12px 0 0">Your training stays here. Messages go through the Coach Mike server, which passes them on and doesn't keep them. <a href="${esc(d.shared_url)}/privacy" target="_blank" rel="noopener">What it does with your data</a></p>
-          <details style="margin-top:14px"><summary>Use a bot of your own instead</summary>${ownBot}</details>` : ownBot}</div>
-      <div class="card"><h3>What he sends by himself</h3>
-        ${[["reviews", "A review after every session", "Within 15 minutes of it arriving on Intervals.icu"], ["weekly", "A recap of your week", "Sunday evening"],
-           ["checkins", "A check-in when you could use a hand", "After 5 days without training, or when your load jumps"]].map(([k, l, h]) =>
-          `<label class="tick"><input type="checkbox" data-discord="${k}" ${d[k] ? "checked" : ""}><span>${l} <small class="mute">${h}</small></span></label>`).join("")}</div>
-      <div class="card"><h3>Who writes the answers</h3><p class="mute">With fixed answers you get reviews, goals, recaps and answers to common questions. To really talk with him, pick Claude: your training summary, goals and messages are then sent to Claude.</p>
-        <label class="field" for="dcEngine">Coach<select id="dcEngine">${Object.entries(engines).map(([k, l]) => `<option value="${k}" ${k === (d.ai ? CONN.engine : "rules") ? "selected" : ""} ${can[k] ? "" : "disabled"}>${l}${can[k] ? "" : " (not set up)"}</option>`).join("")}</select></label>
-        <p class="small mute" style="margin:12px 0 0">What you write and what he answers goes through Discord, like any other chat there.</p></div>`;
   },
   equipment() {
     return `<div class="card"><h3>Equipment changes</h3><p class="mute">Marked on the charts, so a new trainer or power meter isn't mistaken for a change in fitness.</p>
@@ -543,7 +543,8 @@ async function saveUser(input) {
 }
 /* While Discord is being set up, show each step as soon as it's done. */
 setInterval(async () => {
-  if (location.hash !== "#settings/discord" || !(CONN?.discord?.key_set || CONN?.discord?.shared) || CONN.discord.linked && CONN.discord.state === "online" || $("dcKey")?.value || document.hidden) return;
+  if (location.hash !== "#settings/connections" || !(CONN?.discord?.key_set || CONN?.discord?.shared) || CONN.discord.linked && CONN.discord.state === "online" || document.hidden
+    || ["dcKey", "ivKey", "clKey"].some(id => $(id)?.value) || $("view").contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;
   const now = await api("GET", "/api/discord").catch(() => null);
   if (now && CONN && JSON.stringify(now) !== JSON.stringify(CONN.discord)) { CONN.discord = now; render(true); }
 }, 2500);
@@ -691,6 +692,7 @@ function render(keepScroll) {
   if (!D) return;
   if (location.hash === "#data") return location.replace("#settings/files");
   if (location.hash === "#race") return location.replace("#triathlon");
+  if (location.hash === "#settings/discord") return location.replace("#settings/connections");
   if (location.hash === "#settings/goals") return location.replace("#goals");
   const [p, id] = location.hash.slice(1).split("/");
   const y = scrollY;

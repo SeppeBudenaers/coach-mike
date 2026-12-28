@@ -35,7 +35,7 @@ MAX_BODY = 256 * 1024
 MAX_WAITING, MAX_PER_ADDRESS = 1000, 20  # Coach Mikes that are connected but not linked yet
 ELSEWHERE = 4013  # close code: the same key connected from another place (discord.py doesn't reconnect after this one)
 
-NOT_LINKED = ("Hi, I'm Coach Mike! 👋 I work together with your own Coach Mike dashboard. Open **Settings > Discord** there, press "
+NOT_LINKED = ("Hi, I'm Coach Mike! 👋 I work together with your own Coach Mike dashboard. Open **Settings > Connections** there, press "
               "**Connect Discord** and send me the code it shows.")
 ASLEEP = "Your Coach Mike isn't running or has no internet, so I can't answer now. Start it and try again. I didn't keep your message."
 CONNECTED = "✅ Connected. If this code didn't come from your own Coach Mike dashboard, send `/disconnect` right away."
@@ -457,5 +457,5 @@ used it. That's needed to know which Coach Mike is yours.</li>
 a year is deleted too.</li>
 <li><b>Others involved:</b> Discord handles the chat itself, under its own privacy policy. If you chose Claude in your Coach Mike, your own Coach Mike sends your
 messages to Claude, not this server.</li></ul>
-<p>Don't want your messages to go through this server? You can use a Discord bot of your own instead, under Settings &gt; Discord in Coach Mike.</p>
+<p>Don't want your messages to go through this server? You can use a Discord bot of your own instead, under Settings &gt; Connections in Coach Mike.</p>
 {contact}</main></html>"""
